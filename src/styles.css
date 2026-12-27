@@ -675,6 +675,66 @@ ul.plain li {
   color: var(--host-bit);
 }
 
+/* VLSM segment builder */
+
+button.primary {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.segments {
+  margin-bottom: 12px;
+}
+
+.segment {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 7rem minmax(0, 1.6fr) 34px;
+  gap: 6px 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.segment-head {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.is-muted {
+  color: var(--muted);
+}
+
+.is-error {
+  color: var(--error);
+}
+
+@media (max-width: 640px) {
+  .segment {
+    grid-template-columns: minmax(0, 1fr) 5.5rem 34px;
+    margin-bottom: 12px;
+  }
+  .segment-status {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .segment-head span:last-child {
+    display: none;
+  }
+}
+
+.more {
+  margin: 0 0 12px;
+}
+
+.more summary {
+  cursor: pointer;
+  color: var(--accent-text);
+  margin-bottom: 8px;
+}
+
 /* VLSM usage bar */
 
 .usage-bar {
@@ -1071,4 +1131,115 @@ ul.plain li {
 
 .step-collapsed h2 {
   color: var(--muted);
+}
+
+/* ---------- Wi-Fi ---------- */
+
+td.remarks:last-child {
+  white-space: nowrap;
+}
+
+.spectrum-scroll {
+  overflow-x: auto;
+}
+
+.spectrum-row {
+  position: relative;
+  height: 34px;
+  margin-bottom: 4px;
+}
+
+.spectrum-ch {
+  position: absolute;
+  inset: 0 auto 0 0;
+  padding: 0 1px;
+}
+
+.spectrum-ch > span,
+.swatch {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-2);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.is-shared > span,
+.swatch.is-shared {
+  background: var(--warn-soft);
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.is-overlap > span,
+.swatch.is-overlap {
+  background: var(--error-soft);
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.is-best > span,
+.swatch.is-best {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.is-dfs > span,
+.swatch.is-dfs {
+  border-style: dashed;
+  border-color: var(--muted);
+}
+
+.spectrum-axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  width: 22px;
+  height: 14px;
+}
+
+.badge-ok {
+  background: var(--ok-soft);
+  color: var(--text);
+}
+
+/* ---------- Certificates ---------- */
+
+.plain-fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
 }
