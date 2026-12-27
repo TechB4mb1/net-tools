@@ -8,6 +8,8 @@ export interface VlsmRequest {
 }
 
 export interface VlsmAllocation {
+  /** Position of the matching entry in the request list. */
+  order: number;
   name: string;
   hosts: number;
   prefix: Prefix;
@@ -65,6 +67,7 @@ export function allocateVlsm(base: Prefix, requests: VlsmRequest[], opts: VlsmOp
     }
     const usable = usableHosts(r.len);
     allocations.push({
+      order: r.order,
       name: r.name,
       hosts: r.hosts,
       prefix: makePrefix(4, cursor, r.len),
@@ -88,3 +91,34 @@ export function parseVlsmLine(line: string, index: number): VlsmRequest {
   if (m) return { name: m[2]?.trim() || `Subnet ${index + 1}`, hosts: Number(m[1]) };
   throw new ParseError(`Cannot read "${t}": use "name hosts", e.g. "Sales 50"`);
 }
+
+/** One editable row of the segment builder. Both parts may still be incomplete. */
+export interface SegmentRow {
+  name: string;
+  /** Digits only, or empty while the user is still typing. */
+  hosts: string;
+}
+
+/**
+ * Read builder rows from text. Lines written by formatSegments round-trip
+ * exactly, including unfinished rows. Free-form lines ("Sales 50") also work.
+ */
+export function parseSegments(text: string): SegmentRow[] {
+  return text
+    .split('\n')
+    .filter((line) => line.trim())
+    .map((line) => {
+      const own = line.match(/^(.*): (\d*)$/);
+      if (own) return { name: own[1], hosts: own[2] };
+      const t = line.trim();
+      if (/^\d+$/.test(t)) return { name: '', hosts: t };
+      try {
+        const r = parseVlsmLine(t, 0);
+        return { name: r.name, hosts: String(r.hosts) };
+      } catch {
+        return { name: t, hosts: '' };
+      }
+    });
+}
+
+export const formatSegments = (rows: SegmentRow[]): string => rows.map((r) => `${r.name}: ${r.hosts}`).join('\n');

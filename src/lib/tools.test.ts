@@ -8,7 +8,7 @@ import { eui64Address, formatMAC, linkLocalFromMAC, macFlags, ouiOf, parseMAC } 
 import { computeStack, defaultLayer, espInnerMtu, mssFor, pingPayload, type Layer } from './mtu';
 import { formatPrefix, parseCIDR } from './prefix';
 import { bdpBytes, formatDuration, formatRate, mathisRate, transferSeconds, windowLimitedRate, windowScale } from './throughput';
-import { allocateVlsm, lengthForHosts, parseVlsmLine } from './vlsm';
+import { allocateVlsm, formatSegments, lengthForHosts, parseSegments, parseVlsmLine } from './vlsm';
 
 describe('subnet details', () => {
   it('IPv4 /24', () => {
@@ -95,6 +95,34 @@ describe('VLSM', () => {
     expect(parseVlsmLine('Floor 2 Users: 120', 0)).toEqual({ name: 'Floor 2 Users', hosts: 120 });
     expect(parseVlsmLine('30', 2)).toEqual({ name: 'Subnet 3', hosts: 30 });
     expect(parseVlsmLine('30 Lab', 0)).toEqual({ name: 'Lab', hosts: 30 });
+  });
+
+  it('keeps unfinished builder rows as typed', () => {
+    const rows = [
+      { name: 'Floor 2 ', hosts: '' },
+      { name: '', hosts: '' },
+      { name: 'DMZ: web', hosts: '5' },
+      { name: '', hosts: '30' },
+    ];
+    expect(parseSegments(formatSegments(rows))).toEqual(rows);
+    expect(parseSegments('')).toEqual([]);
+  });
+
+  it('reads free-form lists into builder rows', () => {
+    expect(parseSegments('Sales 50\n\nFloor 2 users: 120\n30\nServers')).toEqual([
+      { name: 'Sales', hosts: '50' },
+      { name: 'Floor 2 users', hosts: '120' },
+      { name: '', hosts: '30' },
+      { name: 'Servers', hosts: '' },
+    ]);
+  });
+
+  it('links each allocation back to its request', () => {
+    const r = allocateVlsm(parseCIDR('10.0.0.0/24').prefix, [
+      { name: 'Same', hosts: 10 },
+      { name: 'Same', hosts: 100 },
+    ]);
+    expect(r.allocations.map((a) => a.order)).toEqual([1, 0]);
   });
 });
 
