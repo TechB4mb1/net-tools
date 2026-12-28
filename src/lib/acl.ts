@@ -36,7 +36,7 @@ export function ciscoV4Operand(p: Prefix): string {
   return `${addr} ${formatWildcardV4(p.len)}`;
 }
 
-function ciscoV6Operand(p: Prefix): string {
+export function ciscoV6Operand(p: Prefix): string {
   if (p.len === 0) return 'any';
   if (p.len === 128) return `host ${formatIP({ version: 6, value: p.network })}`;
   return formatPrefix(p);
@@ -52,7 +52,7 @@ export interface ExosPolicy {
   apply: string;
 }
 
-const exosEntry = (name: string, conditions: string[], action: string, match: 'all' | 'any' = 'all'): string =>
+export const exosEntry = (name: string, conditions: string[], action: string, match: 'all' | 'any' = 'all'): string =>
   [`entry ${name} {`, `    if match ${match} {`, ...conditions.map((c) => `        ${c};`), '    } then {', `        ${action};`, '    }', '}'].join('\n');
 
 /** EXOS keeps ACLs and route filters in policy files, which are then applied by name. */

@@ -101,4 +101,28 @@ describe('config guidance', () => {
     expect(steps[2].code).toBe('show vlan\nshow ports 1:1,1:5-8 no-refresh');
     expect(applySteps('exos', check(VLANS, '', ROUTES).spec)[2].code).toBe('show vlan\nshow iproute\nshow iproute ipv6');
   });
+
+  it('joins links before they get VLANs', () => {
+    const run = (vendor: Parameters<typeof checkConfig>[0], members: string, port: string, mode = 'lacp') =>
+      checkConfig(vendor, { vlans: vlanRows('10 USERS'), lags: [{ members, mode, id: '' }], ports: portRows(`${port} trunk 10`), routes: [], bridge: 'bridge1' });
+    expect(run('exos', '1:49-50', '1:49').code.split('\n')).toEqual([
+      'create vlan USERS tag 10',
+      'configure vlan Default delete ports 1:49-50',
+      'enable sharing 1:49 grouping 1:49-50 algorithm address-based L3_L4 lacp',
+      'configure vlan USERS add ports 1:49 tagged',
+    ]);
+    expect(run('exos', '1:49-50', '1:49', 'static').code).not.toContain('lacp');
+    expect(run('cisco-ios', 'Te1/1/1, Te1/1/2', 'Po1').code).toContain('interface Te1/1/2\n channel-group 1 mode active');
+    expect(run('cisco-ios', 'Te1/1/1, Te1/1/2', 'Po1').lags[0][0].tone).toBe('ok');
+    expect(run('junos', 'xe-0/2/0 xe-0/2/1', 'ae1').code).toContain('device-count 2\n');
+    expect(run('routeros', 'ether1,ether2', 'bond1').code).toContain('slaves=ether1,ether2');
+  });
+
+  it('explains mistakes in groups', () => {
+    const run = (members: string, port: string) => checkConfig('exos', { vlans: vlanRows('10 USERS'), lags: [{ members, mode: 'lacp', id: '' }], ports: portRows(`${port} trunk 10`), routes: [], bridge: '' });
+    expect(run('1:49', '1:49').lags[0][0].text).toContain('at least two');
+    expect(run('1:49-50', '1:48').lags[0][0].text).toContain('Add 1:49 in step 4');
+    expect(run('1:49-50', '1:50').ports[0][0].text).toContain('Use 1:49 here');
+    expect(run('1:49-50', '1:49').ports[0][0].tone).toBe('ok');
+  });
 });

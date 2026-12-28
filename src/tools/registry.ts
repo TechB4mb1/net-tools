@@ -7,6 +7,9 @@ import ClusterSizing from './ClusterSizing';
 import Licensing from './Licensing';
 import PowerPlanner from './PowerPlanner';
 import StorageCapacity from './StorageCapacity';
+import BaseSettings from './BaseSettings';
+import MlagPair from './MlagPair';
+import TrafficAcl from './TrafficAcl';
 import Certificate from './Certificate';
 import ChangePlanner from './ChangePlanner';
 import Checklist from './Checklist';
@@ -60,6 +63,9 @@ export const TOOLS: ToolDef[] = [
   { path: '/overlap', title: 'Overlap checker', summary: 'Find conflicting prefixes between two lists', words: 'conflict duplicate', group: 'IP addressing', component: Overlap },
   { path: '/config', title: 'Config generator', summary: 'Build VLANs, link aggregation, ports and routes step by step', words: 'exos cisco junos routeros vlan trunk lag lacp snippet', group: 'Switches & routing', component: ConfigGen },
   { path: '/config-check', title: 'Config compare & check', summary: 'Real differences between two configurations, and risky settings', words: 'diff exos cisco audit security telnet snmp', group: 'Switches & routing', component: ConfigCheck },
+  { path: '/base-settings', title: 'Base settings', summary: 'Name, time, access, logging and loop protection for a new switch', words: 'exos cisco hardening ntp snmp syslog ssh radius baseline', group: 'Switches & routing', component: BaseSettings },
+  { path: '/mlag', title: 'MLAG pair', summary: 'Matching configuration for two EXOS switches that act as one', words: 'exos lacp lag isc redundancy core stack', group: 'Switches & routing', component: MlagPair },
+  { path: '/traffic', title: 'Traffic rules', summary: 'Who may talk to whom, as one access list per VLAN', words: 'acl firewall segmentation exos cisco matrix zone', group: 'Switches & routing', component: TrafficAcl },
   { path: '/acl', title: 'ACL & wildcard builder', summary: 'EXOS policies, ACLs and prefix lists from prefixes', words: 'access list wildcard mask prefix-list', group: 'Switches & routing', component: Acl },
   { path: '/mac', title: 'MAC address tool', summary: 'Format conversion and OUI vendor lookup', words: 'vendor manufacturer', group: 'Switches & routing', component: Mac },
   { path: '/change', title: 'Change plan', summary: 'Steps, checks and rollback for a maintenance window', words: 'maintenance ticket upgrade downtime', group: 'Infrastructure', component: ChangePlanner },

@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
-import { RowList, Step, StepBadge, useRows } from '../components/builder';
+import { RowList, Step, StepBadge, useRows, useTable } from '../components/builder';
 import { CodeBlock, Field, Notice, Select, ToolHeader } from '../components/ui';
 import { useQueryState } from '../hooks';
 import { undeclaredVlans, VENDORS, type Vendor } from '../lib/configgen';
 import {
   applySteps,
+  blankLag,
   blankPort,
   blankRoute,
   blankVlan,
@@ -19,6 +20,7 @@ import {
   vlanRows,
   vlansIn,
   vlanText,
+  type LagRow,
   type PortRow,
   type RouteRow,
   type VlanRow,
@@ -43,6 +45,8 @@ const PORTS: Record<Vendor, string> = {
 const ROUTES = `0.0.0.0/0 10.0.99.254
 ::/0 2001:db8:99::fe`;
 
+const LAG_EXAMPLE: Record<Vendor, string> = { exos: '1:49,1:50', 'cisco-ios': 'Te1/1/1,Te1/1/2', junos: 'xe-0/2/0,xe-0/2/1', routeros: 'sfp-sfpplus1,sfp-sfpplus2' };
+
 const PORT_HINT: Record<Vendor, string> = {
   exos: 'Ports are written 1 on a single switch and 1:1 on a stack. One row can cover several, such as 1:1-12 or 1:1,1:5.',
   'cisco-ios': 'Ports are written like Gi1/0/1. Use one row per port.',
@@ -54,6 +58,7 @@ export default function ConfigGen() {
   const [vendorRaw, setVendorRaw] = useQueryState('vendor', 'exos');
   const vendor = VENDORS.find((v) => v.id === vendorRaw)?.id ?? 'exos';
   const vlans = useRows<VlanRow>('vlans', VLANS, vlanRows, vlanText);
+  const lags = useTable<LagRow>('lags', '', blankLag);
   const ports = useRows<PortRow>('ports', PORTS[vendor], portRows, portText);
   const routes = useRows<RouteRow>('routes', ROUTES, routeRows, routeText);
   const [bridge, setBridge] = useQueryState('bridge', 'bridge1');
@@ -65,18 +70,19 @@ export default function ConfigGen() {
   };
   const fill = (v: string, p: string, r: string) => {
     vlans.setText(v);
+    lags.setText('');
     ports.setText(p);
     routes.setText(r);
   };
 
   const r = useMemo(
-    () => checkConfig(vendor, { vlans: vlans.rows, ports: ports.rows, routes: routes.rows, bridge }),
-    [vendor, vlans.rows, ports.rows, routes.rows, bridge],
+    () => checkConfig(vendor, { vlans: vlans.rows, lags: lags.rows, ports: ports.rows, routes: routes.rows, bridge }),
+    [vendor, vlans.rows, lags.rows, ports.rows, routes.rows, bridge],
   );
   const undeclared = undeclaredVlans(r.spec);
-  const skipped = [...r.vlans, ...r.ports, ...r.routes].filter((n) => n.some((x) => x.tone === 'todo' || x.tone === 'error')).length;
-  const isEmpty = !vlans.rows.length && !ports.rows.length && !routes.rows.length;
-  const isExample = vlans.text === VLANS && ports.text === PORTS[vendor] && routes.text === ROUTES;
+  const skipped = [...r.vlans, ...r.lags, ...r.ports, ...r.routes].filter((n) => n.some((x) => x.tone === 'todo' || x.tone === 'error')).length;
+  const isEmpty = !vlans.rows.length && !lags.rows.length && !ports.rows.length && !routes.rows.length;
+  const isExample = vlans.text === VLANS && !lags.text && ports.text === PORTS[vendor] && routes.text === ROUTES;
 
   const known = [...new Map(r.spec.vlans.map((v) => [v.id, v])).values()].sort((a, b) => a.id - b.id);
   const options = (current: string, none: string) => [
@@ -90,7 +96,7 @@ export default function ConfigGen() {
   return (
     <>
       <ToolHeader title="Config snippet generator">
-        Fill in the steps from top to bottom. Each row tells you what it does and what is missing, and the configuration in step 5 follows along.
+        Fill in the steps from top to bottom. Each row tells you what it does and what is missing, and the configuration in step 6 follows along.
       </ToolHeader>
 
       <Step n={1} title="Choose the device">
@@ -140,7 +146,38 @@ export default function ConfigGen() {
         </RowList>
       </Step>
 
-      <Step n={3} title="Assign the ports" badge={<StepBadge notes={r.ports} noun="port" />}>
+      <Step n={3} title="Join links to other switches or servers (optional)" badge={<StepBadge notes={r.lags} noun="group" />}>
+        <p className="step-why">
+          Two or more cables to the same device can act as one link, with more bandwidth and a spare if one fails. This is called link aggregation. Skip this step for single cables. The other end
+          needs the same grouping.
+        </p>
+        <RowList
+          list={lags}
+          blank={blankLag}
+          noun="group"
+          notes={r.lags}
+          textLabel={vendor === 'exos' ? 'One group per line: ports | lacp or static' : 'One group per line: ports | lacp or static | number'}
+          textHint={null}
+        >
+          {(row, update, focus) => (
+            <>
+              <Field label="Ports" value={row.members} onChange={(members) => update({ members })} placeholder={LAG_EXAMPLE[vendor]} autoFocus={focus} />
+              <Select
+                label="Protocol"
+                value={row.mode === 'static' ? 'static' : 'lacp'}
+                onChange={(mode) => update({ mode })}
+                options={[
+                  { value: 'lacp', label: 'LACP (recommended)' },
+                  { value: 'static', label: 'Static, no protocol' },
+                ]}
+              />
+              {vendor !== 'exos' && <Field label="Number" value={row.id} onChange={(id) => update({ id: id.replace(/\D/g, '') })} placeholder={String(lags.rows.indexOf(row) + 1)} width="6rem" />}
+            </>
+          )}
+        </RowList>
+      </Step>
+
+      <Step n={4} title="Assign the ports" badge={<StepBadge notes={r.ports} noun="port" />}>
         <ul className="look-for">
           <li>
             <strong>Access</strong> is for one end device, such as a PC, printer or camera. The port is in one VLAN.
@@ -209,7 +246,7 @@ export default function ConfigGen() {
         )}
       </Step>
 
-      <Step n={4} title="Add static routes" badge={<StepBadge notes={r.routes} noun="route" />}>
+      <Step n={5} title="Add static routes" badge={<StepBadge notes={r.routes} noun="route" />}>
         <p className="step-why">
           Only needed if this device routes. The device already knows the subnets from step 2. For everything else, a default route points to the next router or firewall. On a switch without
           gateways, one default route lets you manage it from other networks.
@@ -238,7 +275,7 @@ export default function ConfigGen() {
         </RowList>
       </Step>
 
-      <Step n={5} title="Review the configuration">
+      <Step n={6} title="Review the configuration">
         {skipped > 0 && (
           <Notice tone="warn">
             {skipped} {skipped === 1 ? 'row is' : 'rows are'} unfinished or invalid and not included.
@@ -263,7 +300,7 @@ export default function ConfigGen() {
       </Step>
 
       {r.code && (
-        <Step n={6} title="Put it on the device">
+        <Step n={7} title="Put it on the device">
           <ol className="build-apply">
             {steps.map((s) => (
               <li key={s.title}>

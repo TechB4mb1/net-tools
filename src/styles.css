@@ -1623,3 +1623,44 @@ a.button {
 .view-switch {
   margin-bottom: 16px;
 }
+
+.table-caption {
+  caption-side: top;
+  padding-bottom: 8px;
+  text-align: left;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.cell-yes {
+  background: var(--ok-soft);
+}
+
+.cell-no,
+.cell-self {
+  color: var(--muted);
+}
+
+.list-block {
+  margin-bottom: 12px;
+}
+
+.base-part {
+  margin-bottom: 20px;
+}
+
+.base-part h3 {
+  margin: 0 0 4px;
+}
+
+.base-part p {
+  margin: 0 0 8px;
+}
+
+.split > div {
+  min-width: 0;
+}
+
+.code-wrap + .code-wrap {
+  margin-top: 10px;
+}

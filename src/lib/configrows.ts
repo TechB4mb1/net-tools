@@ -4,17 +4,20 @@
  */
 import {
   formatVlanList,
+  lagPort,
   generateConfig,
   parsePortLine,
   parseRouteLine,
   parseVlanLine,
   parseVlanList,
   type ConfigSpec,
+  type LagSpec,
   type PortSpec,
   type RouteSpec,
   type Vendor,
   type VlanSpec,
 } from './configgen';
+import { expandPorts } from './configdiff';
 import { exosVlanNames, isExosPortList } from './exos';
 import { formatIP, parseIP } from './ip';
 import { formatPrefix, prefixLast, type Prefix } from './prefix';
@@ -39,6 +42,14 @@ export interface RouteRow {
   nextHop: string;
 }
 
+export interface LagRow {
+  members: string;
+  mode: string;
+  /** Number of the group. Empty: the position in the list. */
+  id: string;
+}
+
+export const blankLag: LagRow = { members: '', mode: 'lacp', id: '' };
 export const blankVlan: VlanRow = { id: '', name: '', v4: '', v6: '' };
 export const blankPort: PortRow = { iface: '', mode: 'access', vlans: '', native: '', description: '' };
 export const blankRoute: RouteRow = { prefix: '', nextHop: '' };
@@ -111,6 +122,7 @@ export interface RowNote {
 
 export interface CheckedConfig {
   spec: ConfigSpec;
+  lags: RowNote[][];
   vlans: RowNote[][];
   ports: RowNote[][];
   routes: RowNote[][];
@@ -136,8 +148,25 @@ function parsed<R, S>(rows: R[], missing: (r: R) => string, parse: (r: R) => S):
   });
 }
 
+function parseLag(vendor: Vendor, r: LagRow, i: number): LagSpec {
+  const id = r.id.trim() ? Number(r.id) : i + 1;
+  if (!Number.isInteger(id) || id < 0 || id > 4096) throw new Error('The number has to be from 0 to 4096.');
+  const list = r.members.split(/[\s,]+/).filter(Boolean);
+  const members = [...new Set(vendor === 'exos' ? list.flatMap(expandPorts) : list)];
+  if (members.length < 2) throw new Error('Enter at least two ports.');
+  return { id, members, lacp: r.mode !== 'static' };
+}
+
+const shortIface = (s: string) => s.toLowerCase().replace(/^port-channel/, 'po');
+
 /** Parse all rows, explain each one and point out what is likely to go wrong on the device. */
-export function checkConfig(vendor: Vendor, input: { vlans: VlanRow[]; ports: PortRow[]; routes: RouteRow[]; bridge: string }): CheckedConfig {
+export function checkConfig(vendor: Vendor, input: { vlans: VlanRow[]; lags?: LagRow[]; ports: PortRow[]; routes: RouteRow[]; bridge: string }): CheckedConfig {
+  const lagRows = input.lags ?? [];
+  const lags = parsed(
+    lagRows,
+    (r) => (r.members.trim() ? '' : 'Enter the ports that belong together.'),
+    (r) => parseLag(vendor, r, lagRows.indexOf(r)),
+  );
   const vlans = parsed(
     input.vlans,
     (r) => (r.id.trim() ? '' : 'Enter a VLAN ID from 1 to 4094.'),
@@ -154,7 +183,7 @@ export function checkConfig(vendor: Vendor, input: { vlans: VlanRow[]; ports: Po
     (r) => parseRouteLine(routeLine(r)),
   );
   const specs = <S>(list: { spec?: S }[]) => list.flatMap((x) => (x.spec ? [x.spec] : []));
-  const spec: ConfigSpec = { vlans: specs(vlans), ports: specs(ports), routes: specs(routes), bridge: input.bridge };
+  const spec: ConfigSpec = { lags: specs(lags), vlans: specs(vlans), ports: specs(ports), routes: specs(routes), bridge: input.bridge };
 
   const exosNames = exosVlanNames(spec.vlans);
   const subnets = spec.vlans.flatMap((v) => v.addresses.map((a) => ({ vlan: v, prefix: a.prefix, value: a.ip.value })));
@@ -182,8 +211,26 @@ export function checkConfig(vendor: Vendor, input: { vlans: VlanRow[]; ports: Po
     }
   }
 
+  const usedPorts = spec.ports.flatMap((p) => (vendor === 'exos' ? expandPorts(p.iface) : [p.iface])).map(shortIface);
+  for (const [i, { spec: l, notes }] of lags.entries()) {
+    if (!l) continue;
+    const name = lagPort(vendor, l);
+    const before = lags.slice(0, i).flatMap((o) => (o.spec ? [o.spec] : []));
+    if (vendor === 'exos' && !l.members.every(isExosPortList)) notes.push({ tone: 'warn', text: 'EXOS ports are written 1 on a single switch or 1:1 on a stack.' });
+    if (vendor !== 'exos' && l.members.every(isExosPortList)) notes.push({ tone: 'warn', text: `Ports on this platform look like ${PORT_EXAMPLE[vendor]}.` });
+    const twice = l.members.find((m) => before.some((o) => o.members.includes(m)));
+    if (twice) notes.push({ tone: 'warn', text: `${twice} is already in another group.` });
+    if (vendor !== 'exos' && before.some((o) => o.id === l.id)) notes.push({ tone: 'warn', text: `Number ${l.id} is used twice.` });
+    if (!usedPorts.includes(shortIface(name))) notes.push({ tone: 'warn', text: `Add ${name} in step 4 to give the group its VLANs.` });
+    if (!notes.length)
+      notes.push({ tone: 'ok', text: `${l.members.length} links act as one, called ${name}. ${l.lacp ? 'The other side needs LACP too.' : 'The other side needs a static group too. A wrong cable can cause a loop.'}` });
+  }
+
   for (const [i, { spec: p, notes }] of ports.entries()) {
     if (!p) continue;
+    const own = vendor === 'exos' ? expandPorts(p.iface) : [p.iface];
+    const inGroup = spec.lags!.find((l) => l.members.some((m) => own.some((o) => o.toLowerCase() === m.toLowerCase()) && m !== lagPort(vendor, l)));
+    if (inGroup) notes.push({ tone: 'warn', text: `This port belongs to a group from step 3. Use ${lagPort(vendor, inGroup)} here, which stands for the whole group.` });
     if (isExosPortList(p.iface) !== (vendor === 'exos'))
       notes.push({
         tone: 'warn',
@@ -217,7 +264,7 @@ export function checkConfig(vendor: Vendor, input: { vlans: VlanRow[]; ports: Po
   }
 
   const notes = (list: { notes: RowNote[] }[]) => list.map((x) => x.notes);
-  return { spec, vlans: notes(vlans), ports: notes(ports), routes: notes(routes), code: generateConfig(vendor, spec) };
+  return { spec, lags: notes(lags), vlans: notes(vlans), ports: notes(ports), routes: notes(routes), code: generateConfig(vendor, spec) };
 }
 
 function explainPort(p: PortSpec, label: (id: number) => string): string {
@@ -253,6 +300,7 @@ export function vlansIn(list: string): number[] {
 const MEANINGS: Record<Vendor, [RegExp, string, string][]> = {
   exos: [
     [/^create vlan/m, 'create vlan … tag', 'Creates the VLAN and sets its ID.'],
+    [/^enable sharing/m, 'enable sharing … grouping', 'Joins several links into one. The first port then stands for the group. "lacp" lets both sides check that they agree.'],
     [/^configure vlan Default delete ports/m, 'configure vlan Default delete ports', 'Every port starts untagged in the VLAN Default. It has to leave Default before another VLAN can use it untagged.'],
     [/ untagged$/m, 'add ports … untagged', 'For end devices, which know nothing about VLANs. A port can be untagged in one VLAN only.'],
     [/ tagged$/m, 'add ports … tagged', 'For uplinks. Each frame carries its VLAN ID, so one port can hold many VLANs.'],
@@ -263,6 +311,7 @@ const MEANINGS: Record<Vendor, [RegExp, string, string][]> = {
   ],
   'cisco-ios': [
     [/^vlan \d/m, 'vlan …', 'Creates the VLAN.'],
+    [/channel-group/, 'channel-group … mode', 'Joins the port to a group. "active" uses LACP, "on" does not. Settings then go on Port-channel.'],
     [/^interface Vlan/m, 'interface Vlan…', 'Gives the switch an address in the VLAN. Clients use it as their gateway.'],
     [/mode access/, 'switchport mode access', 'For end devices. The port is untagged in one VLAN.'],
     [/portfast/, 'spanning-tree portfast', 'Lets an end device connect without waiting for spanning tree. Do not use it towards another switch.'],
@@ -271,12 +320,14 @@ const MEANINGS: Record<Vendor, [RegExp, string, string][]> = {
   ],
   junos: [
     [/vlan-id/, 'set vlans … vlan-id', 'Creates the VLAN.'],
+    [/802\.3ad/, 'ether-options 802.3ad', 'Joins the port to the group ae…. Its own unit 0 has to go first.'],
     [/irb/, 'irb unit …', 'Gives the switch an address in the VLAN. Clients use it as their gateway.'],
     [/interface-mode access/, 'interface-mode access', 'For end devices. The port is untagged in one VLAN.'],
     [/interface-mode trunk/, 'interface-mode trunk', 'For uplinks. The VLANs in the list are tagged, except the native one.'],
     [/static route/, 'static route', 'Adds a static route.'],
   ],
   routeros: [
+    [/interface bonding/, '/interface bonding', 'Joins several links into one. The ports must not be in a bridge themselves.'],
     [/bridge port/, '/interface bridge port', 'Adds the ports to the bridge. "pvid" is the VLAN for untagged frames.'],
     [/bridge vlan/, '/interface bridge vlan', 'Sets which ports carry which VLAN, tagged or untagged.'],
     [/^\/interface vlan/m, '/interface vlan', 'Gives the router an interface in each VLAN that has a gateway.'],
@@ -306,7 +357,7 @@ export function applySteps(vendor: Vendor, spec: ConfigSpec): ApplyStep[] {
       return [
         { title: 'Keep a way in', text: access },
         { title: 'Paste the commands', text: 'Log in as an administrator and paste them in small groups, so you notice an error right away.' },
-        { title: 'Check the result', text: 'Look for the right VLANs on each port, and for your routes.', code: show(['show vlan', ...(ports.length ? [`show ports ${ports.join(',')} no-refresh`] : [])], 'show iproute', 'show iproute ipv6') },
+        { title: 'Check the result', text: 'Look for the right VLANs on each port, and for your routes.', code: show(['show vlan', ...(ports.length ? [`show ports ${ports.join(',')} no-refresh`] : []), ...(spec.lags?.length ? ['show sharing', 'show lacp'] : [])], 'show iproute', 'show iproute ipv6') },
         { title: 'Save it', text: 'Save only when everything works. Until then, a reboot brings the old configuration back.', code: 'save configuration' },
       ];
     }
@@ -314,14 +365,14 @@ export function applySteps(vendor: Vendor, spec: ConfigSpec): ApplyStep[] {
       return [
         { title: 'Keep a way in', text: access },
         { title: 'Paste the commands', text: 'Enter configuration mode first, and leave it with "end".', code: 'configure terminal' },
-        { title: 'Check the result', text: 'Look for the right VLANs on each port, and for your routes.', code: show(['show vlan brief', 'show interfaces trunk'], 'show ip route', 'show ipv6 route') },
+        { title: 'Check the result', text: 'Look for the right VLANs on each port, and for your routes.', code: show(['show vlan brief', 'show interfaces trunk', ...(spec.lags?.length ? ['show etherchannel summary'] : [])], 'show ip route', 'show ipv6 route') },
         { title: 'Save it', text: 'Save only when everything works. Until then, a reload brings the old configuration back.', code: 'copy running-config startup-config' },
       ];
     case 'junos':
       return [
         { title: 'Paste the commands', text: 'Enter configuration mode first. Nothing is active until you commit.', code: 'configure' },
         { title: 'Try it with a way back', text: 'This activates the configuration and undoes it after 5 minutes unless you confirm.', code: 'show | compare\ncommit check\ncommit confirmed 5' },
-        { title: 'Check the result', text: 'Look for the right VLANs on each port, and for your routes.', code: 'run show vlans\nrun show route' },
+        { title: 'Check the result', text: 'Look for the right VLANs on each port, and for your routes.', code: `run show vlans\n${spec.lags?.length ? 'run show lacp interfaces\n' : ''}run show route` },
         { title: 'Confirm it', text: 'Confirm within the 5 minutes to keep the configuration.', code: 'commit' },
       ];
     case 'routeros':

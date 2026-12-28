@@ -6,6 +6,7 @@
  *         "<iface> trunk <vlans> [native <vlan>] [description]"   vlans: "10,20,30-32"
  * Routes: "<prefix> <next-hop>"               e.g. "0.0.0.0/0 192.168.1.1"
  */
+import { compactPorts, expandPorts } from './configdiff';
 import { exosDescription, exosVlanNames } from './exos';
 import { formatIP, ParseError, parseIP } from './ip';
 import { formatMaskV4, formatPrefix, parseCIDR, type ParsedCIDR, type Prefix } from './prefix';
@@ -39,7 +40,33 @@ export interface RouteSpec {
   version: 4 | 6;
 }
 
+/** Several links used as one. */
+export interface LagSpec {
+  /** Number of the group: Port-channel1, ae1, bond1. EXOS uses the first member as its name instead. */
+  id: number;
+  members: string[];
+  lacp: boolean;
+}
+
+/** What the group is called in the port list. */
+export function lagPort(vendor: Vendor, lag: LagSpec): string {
+  switch (vendor) {
+    case 'exos':
+      return lag.members[0];
+    case 'cisco-ios':
+      return `Port-channel${lag.id}`;
+    case 'junos':
+      return `ae${lag.id}`;
+    case 'routeros':
+      return `bond${lag.id}`;
+  }
+}
+
+/** EXOS joins ports with "enable sharing". The first port stands for the group everywhere else. */
+export const exosSharing = (members: string[], lacp: boolean): string => `enable sharing ${members[0]} grouping ${compactPorts(members)} algorithm address-based L3_L4${lacp ? ' lacp' : ''}`;
+
 export interface ConfigSpec {
+  lags?: LagSpec[];
   vlans: VlanSpec[];
   ports: PortSpec[];
   routes: RouteSpec[];
@@ -146,8 +173,17 @@ function exos(spec: ConfigSpec): string {
   // EXOS adds ports to VLANs, not VLANs to ports. A port can be untagged in one VLAN only,
   // and starts out untagged in Default, so it has to leave Default first.
   const untaggedIn = (p: PortSpec) => (p.mode === 'access' ? p.vlans[0] : p.native);
-  const leaving = [...new Set(spec.ports.filter((p) => untaggedIn(p) !== 1).map((p) => p.iface))];
+  // Ports also have to leave all VLANs before they can form a group.
+  const lags = spec.lags ?? [];
+  const members = new Set(lags.flatMap((l) => l.members));
+  const leaving = [
+    ...new Set([
+      ...lags.map((l) => compactPorts(l.members)),
+      ...spec.ports.filter((p) => untaggedIn(p) !== 1 && !expandPorts(p.iface).every((x) => members.has(x))).map((p) => p.iface),
+    ]),
+  ];
   if (leaving.length) out.push(`configure vlan Default delete ports ${leaving.join(',')}`);
+  for (const l of lags) out.push(exosSharing(l.members, l.lacp));
   for (const id of names.keys()) {
     const untagged = spec.ports.filter((p) => untaggedIn(p) === id).map((p) => p.iface);
     const tagged = spec.ports.filter((p) => p.mode === 'trunk' && p.native !== id && p.vlans.includes(id)).map((p) => p.iface);
@@ -200,6 +236,9 @@ function cisco(spec: ConfigSpec): string {
     }
     out.push(' no shutdown', '!');
   }
+  for (const l of spec.lags ?? []) {
+    for (const m of l.members) out.push(`interface ${m}`, ` channel-group ${l.id} mode ${l.lacp ? 'active' : 'on'}`, ' no shutdown', '!');
+  }
   for (const p of spec.ports) {
     out.push(`interface ${p.iface}`);
     if (p.description) out.push(` description ${p.description}`);
@@ -235,6 +274,12 @@ function junos(spec: ConfigSpec): string {
         out.push(`set interfaces irb unit ${v.id} family ${a.ip.version === 4 ? 'inet' : 'inet6'} address ${addrOf(a)}/${a.len}`);
       }
     }
+  }
+  const lags = spec.lags ?? [];
+  if (lags.length) out.push(`set chassis aggregated-devices ethernet device-count ${Math.max(...lags.map((l) => l.id)) + 1}`);
+  for (const l of lags) {
+    for (const m of l.members) out.push(`delete interfaces ${m} unit 0`, `set interfaces ${m} ether-options 802.3ad ae${l.id}`);
+    if (l.lacp) out.push(`set interfaces ae${l.id} aggregated-ether-options lacp active`);
   }
   for (const p of spec.ports) {
     const base = `set interfaces ${p.iface}`;
@@ -277,6 +322,10 @@ function routeros(spec: ConfigSpec): string {
   // The bridge itself must be tagged on VLANs that have a routed interface.
   spec.vlans.filter((v) => v.addresses.length).forEach((v) => tagged.set(v.id, [bridge, ...(tagged.get(v.id) ?? [])]));
 
+  if (spec.lags?.length) {
+    out.push('/interface bonding');
+    for (const l of spec.lags) out.push(`add name=bond${l.id} mode=${l.lacp ? '802.3ad' : 'balance-xor'} slaves=${l.members.join(',')} transmit-hash-policy=layer-2-and-3`);
+  }
   if (spec.ports.length) {
     out.push('/interface bridge port');
     for (const p of spec.ports) {
