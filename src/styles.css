@@ -977,6 +977,7 @@ button.primary {
 
 .segmented {
   display: inline-flex;
+  flex-wrap: wrap;
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
@@ -1000,7 +1001,7 @@ button.primary {
 }
 
 .row > .field:has(.segmented) {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
 }
 
 .placeholder-grid {

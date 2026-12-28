@@ -45,7 +45,7 @@ export default function ClusterSizing() {
       const res = importVms(list);
       vms.setText(codec.format(res.rows));
       setList('');
-      setMessage({ error: false, text: `Read ${res.read} machines into ${res.rows.length} rows${res.skipped ? `, skipped ${res.skipped} that are powered off or templates` : ''}.` });
+      setMessage({ error: false, text: `Read ${res.read} ${res.read === 1 ? 'machine' : 'machines'} into ${res.rows.length} ${res.rows.length === 1 ? 'row' : 'rows'}${res.skipped ? `, skipped ${res.skipped} that are powered off or templates` : ''}.` });
     } catch (e) {
       setMessage({ error: true, text: (e as Error).message });
     }

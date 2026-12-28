@@ -10,6 +10,8 @@ import StorageCapacity from './StorageCapacity';
 import BaseSettings from './BaseSettings';
 import MlagPair from './MlagPair';
 import TrafficAcl from './TrafficAcl';
+import HypervisorCommands from './HypervisorCommands';
+import VirtualNetwork from './VirtualNetwork';
 import Certificate from './Certificate';
 import ChangePlanner from './ChangePlanner';
 import Checklist from './Checklist';
@@ -71,6 +73,8 @@ export const TOOLS: ToolDef[] = [
   { path: '/change', title: 'Change plan', summary: 'Steps, checks and rollback for a maintenance window', words: 'maintenance ticket upgrade downtime', group: 'Infrastructure', component: ChangePlanner },
   { path: '/cluster', title: 'Cluster sizing', summary: 'Hosts needed for your virtual machines, with one host down', words: 'vm vcpu ram numa vmware proxmox hyper-v rvtools overcommit', group: 'Virtualization', component: ClusterSizing },
   { path: '/storage', title: 'Storage capacity', summary: 'Usable space for RAID, ZFS, Ceph and vSAN', words: 'raid zfs ceph vsan disk drive rebuild tib', group: 'Virtualization', component: StorageCapacity },
+  { path: '/virtual-network', title: 'Virtual network', summary: 'Network of a hypervisor host with the matching EXOS switch ports', words: 'vswitch vmbr bond lacp portgroup set teaming proxmox esxi hyper-v vlan trunk', group: 'Virtualization', component: VirtualNetwork },
+  { path: '/hypervisor-commands', title: 'Hypervisor commands', summary: 'Proxmox, ESXi and Hyper-V side by side, and moving from VMware', words: 'qm esxcli vim-cmd powershell snapshot migrate cli vmware', group: 'Virtualization', component: HypervisorCommands },
   { path: '/licensing', title: 'License counter', summary: 'Core licenses for VMware and Windows Server', words: 'broadcom vcf vvf datacenter standard cost', group: 'Virtualization', component: Licensing },
   { path: '/availability', title: 'Availability calculator', summary: 'Expected downtime of a chain of components', words: 'sla uptime nines mtbf redundancy', group: 'Infrastructure', component: Availability },
   { path: '/backup', title: 'Backup planner', summary: 'Backup storage, backup window and restore time', words: 'veeam rto rpo gfs retention repository restore', group: 'Infrastructure', component: BackupPlanner },
