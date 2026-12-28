@@ -92,7 +92,8 @@ export function buildHostNet(i: HostNet): HostNetResult {
     const list = compactPorts(use);
     const out = all.filter((v) => v.id !== 1).map((v) => `create vlan ${names.get(v.id)} tag ${v.id}`);
     if (lacp || !(i.mgmtNative && mgmt === 1)) out.push(`configure vlan Default delete ports ${compactPorts(ports)}`);
-    if (lacp) out.push(exosSharing(ports, true));
+    // Matches bond-lacp-rate fast on the host, so a dead link is noticed after 3 instead of 90 seconds.
+    if (lacp) out.push(exosSharing(ports, true), `configure sharing ${ports[0]} lacp timeout short`);
     for (const v of all) out.push(`configure vlan ${names.get(v.id)} add ports ${list} ${v.id === mgmt && i.mgmtNative ? 'untagged' : 'tagged'}`);
     for (const p of use) out.push(`configure ports ${p} description-string ${exosDescription(i.host) || 'host'}`);
     if (i.jumbo) out.push(`enable jumbo-frame ports ${compactPorts(ports)}`);
@@ -146,7 +147,7 @@ function proxmox({ nics, mgmt, ip, len, gateway, guests, lacp, native, jumbo }: 
           'iface bond0 inet manual',
           `    bond-slaves ${nics.join(' ')}`,
           '    bond-miimon 100',
-          ...(lacp ? ['    bond-mode 802.3ad', '    bond-xmit-hash-policy layer2+3'] : ['    bond-mode active-backup', `    bond-primary ${nics[0]}`]),
+          ...(lacp ? ['    bond-mode 802.3ad', '    bond-lacp-rate fast', '    bond-xmit-hash-policy layer2+3'] : ['    bond-mode active-backup', `    bond-primary ${nics[0]}`]),
           ...mtu,
           '',
         ]
@@ -172,7 +173,9 @@ function proxmox({ nics, mgmt, ip, len, gateway, guests, lacp, native, jumbo }: 
         : []),
     ],
     check: lines([bond && 'cat /proc/net/bonding/bond0', 'bridge vlan show', gateway && `ping -c 4 ${gateway}`, jumbo && 'ping -M do -s 8972 <other host>']),
-    notes: ['Give the cluster traffic of Proxmox (Corosync) its own network card if you can. It reacts badly to delay on a busy link.'],
+    notes: [
+      `Give the cluster traffic of Proxmox (Corosync) its own network card if you can. It reacts badly to delay on a busy link.${lacp ? ' If it also uses this group, both sides need the fast LACP timer, which is set below.' : ''}`,
+    ],
   };
 }
 

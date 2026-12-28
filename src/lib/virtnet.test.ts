@@ -11,13 +11,13 @@ const hostCode = (over: Partial<HostNet> = {}) => run(over).host.map((p) => p.co
 describe('virtual network', () => {
   it('matches LACP on Proxmox with a group on the switch', () => {
     const code = hostCode();
-    expect(code).toContain('bond-mode 802.3ad');
+    expect(code).toContain('bond-mode 802.3ad\n    bond-lacp-rate fast');
     expect(code).toContain('auto vmbr0.99\niface vmbr0.99 inet static\n    address 10.0.99.21/24');
     expect(code).toContain('bridge-vids 10 20 99');
     expect(run().switches[0].code.split('\n')).toEqual([
       'create vlan USERS tag 10', 'create vlan SERVERS tag 20', 'create vlan ADMIN tag 99',
       'configure vlan Default delete ports 1:1,2:1',
-      'enable sharing 1:1 grouping 1:1,2:1 algorithm address-based L3_L4 lacp',
+      'enable sharing 1:1 grouping 1:1,2:1 algorithm address-based L3_L4 lacp', 'configure sharing 1:1 lacp timeout short',
       'configure vlan USERS add ports 1:1 tagged', 'configure vlan SERVERS add ports 1:1 tagged', 'configure vlan ADMIN add ports 1:1 tagged',
       'configure ports 1:1 description-string pve_1',
     ]);
@@ -29,6 +29,7 @@ describe('virtual network', () => {
       expect(code).toContain('configure vlan USERS add ports 1:1,2:1 tagged');
     }
     expect(hostCode({ lacp: false })).toContain('active-backup');
+    expect(hostCode({ lacp: false })).not.toContain('lacp-rate');
     expect(() => run({ setup: 'two', portsA: '1', portsB: '1' })).toThrow('LACP needs');
   });
   it('handles an untagged management network', () => {

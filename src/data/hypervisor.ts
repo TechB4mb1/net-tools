@@ -140,7 +140,7 @@ export const HV_TOPICS: HvTopic[] = [
         title: 'Is the processor overbooked?',
         proxmox: [{ cmd: 'cat /proc/pressure/cpu', note: '"some avg60" is the share of time in which something waited for a processor' }, { cmd: 'top', note: '"st" inside a machine is stolen time' }],
         esxi: [{ cmd: 'esxtop', note: 'Press c. %RDY above about 5 per vCPU means that the machine waits noticeably' }],
-        hyperv: [{ cmd: "Get-Counter '\\Hyper-V Hypervisor Virtual Processor(*)\\CPU Wait Time Per Dispatch'", ps: true, note: 'In nanoseconds. Compare it with a quiet time' }],
+        hyperv: [{ cmd: "Get-Counter '\\Hyper-V Hypervisor Virtual Processor(*)\\CPU Wait Time Per Dispatch'", ps: true, note: 'Average wait for a processor. Compare it with a quiet time' }],
       },
       {
         title: 'Memory',
@@ -230,7 +230,7 @@ export const HV_TOPICS: HvTopic[] = [
         title: 'Find the cause of a problem',
         proxmox: [{ cmd: 'journalctl -u corosync -u pve-cluster -u pve-ha-lrm -u pve-ha-crm --since "1 hour ago"' }],
         esxi: [{ cmd: 'tail -n 100 /var/log/fdm.log', note: 'Log of vSphere HA' }],
-        hyperv: [{ cmd: 'Get-ClusterLog -TimeSpan 60 -Destination C:\\Temp', ps: true, admin: true, note: 'The last 60 minutes from every host' }, { cmd: 'Test-Cluster', ps: true, admin: true, note: 'Leave out the storage tests while machines are running' }],
+        hyperv: [{ cmd: 'Get-ClusterLog -TimeSpan 60 -Destination C:\\Temp', ps: true, admin: true, note: 'The last 60 minutes from every host' }, { cmd: 'Test-Cluster', ps: true, admin: true, note: 'Disks that are in use are left out of the storage tests' }],
       },
     ],
   },
@@ -275,7 +275,7 @@ export const HV_TOPICS: HvTopic[] = [
       },
       {
         title: 'Install updates',
-        proxmox: [{ cmd: 'apt update && apt dist-upgrade', note: 'Not "apt upgrade". That can leave Proxmox half updated' }],
+        proxmox: [{ cmd: 'apt update && apt full-upgrade', note: 'Not "apt upgrade". That can leave Proxmox half updated' }],
         esxi: [{ cmd: 'esxcli software sources profile list -d /vmfs/volumes/<datastore>/<depot>.zip' }, { cmd: 'esxcli software profile update -p <profile> -d /vmfs/volumes/<datastore>/<depot>.zip', note: 'In maintenance mode, then restart' }],
         hyperv: [{ cmd: 'Get-HotFix | Sort-Object InstalledOn', ps: true }, { cmd: 'Invoke-CauRun -ClusterName <cluster>', ps: true, admin: true, note: 'Updates the cluster host by host' }],
       },
@@ -286,8 +286,8 @@ export const HV_TOPICS: HvTopic[] = [
 /** From VMware to Proxmox, in order. */
 export const MIGRATION: { title: string; text: string; cmds?: Cmd[] }[] = [
   { title: 'Have a way back', text: 'Make a backup and test a restore. Keep the old machine switched off, not deleted, until the new one has run for some days.' },
-  { title: 'Write down the network settings', text: 'The network card gets a new name, so a fixed address inside the machine is lost. Note address, gateway and DNS. Keep the MAC address if DHCP or a license depends on it.' },
-  { title: 'Prepare the machine while it still runs on VMware', text: 'Uninstall VMware Tools now, it often fails later. Remove all snapshots. On Windows, suspend BitLocker and have the recovery key ready: the content of a virtual TPM cannot be moved.' },
+  { title: 'Write down the network settings', text: 'The network card gets a new name, so a fixed address inside the machine is lost. Note address, gateway and DNS. On Windows, remove the fixed address before the move, or it complains later that the address is already in use. Keep the MAC address if DHCP or a license depends on it.' },
+  { title: 'Prepare the machine while it still runs on VMware', text: 'Uninstall VMware Tools now, it often fails later. Remove all snapshots, because they slow the import down. On Windows, suspend BitLocker and have the recovery key ready: the content of a virtual TPM cannot be moved.' },
   {
     title: 'Import it',
     text: 'Easiest in the web interface: Datacenter, Storage, Add, ESXi. The machines of that host then appear there, with a button to import them. Connect to the ESXi host, not to vCenter, because that is much faster. By hand it works with an exported file:',
