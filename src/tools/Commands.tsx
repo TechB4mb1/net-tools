@@ -1,12 +1,12 @@
 import { useMemo } from 'react';
-import { OsToggle, PlaceholderFields, TaskCommands, useTroubleshootingInputs } from '../components/commands';
+import { hasCommands, OsToggle, PlaceholderFields, TaskCommands, useTroubleshootingInputs } from '../components/commands';
 import { Card, Field, ToolHeader } from '../components/ui';
 import { useQueryState } from '../hooks';
 import { TOPICS, type Task } from '../data/troubleshooting';
 
 function taskMatches(task: Task, topicTitle: string, q: string): boolean {
   if (!q) return true;
-  const haystack = [topicTitle, task.title, ...[...task.windows, ...task.debian].flatMap((c) => [c.cmd, c.note ?? '', c.pkg ?? ''])]
+  const haystack = [topicTitle, task.title, ...[...(task.exos ?? []), ...(task.windows ?? []), ...(task.debian ?? [])].flatMap((c) => [c.cmd, c.note ?? '', c.pkg ?? ''])]
     .join(' ')
     .toLowerCase();
   return q
@@ -20,8 +20,8 @@ export default function Commands() {
   const [query, setQuery] = useQueryState('q', '');
 
   const topics = useMemo(
-    () => TOPICS.map((t) => ({ ...t, tasks: t.tasks.filter((task) => taskMatches(task, t.title, query.trim())) })).filter((t) => t.tasks.length),
-    [query],
+    () => TOPICS.map((t) => ({ ...t, tasks: t.tasks.filter((task) => hasCommands(task, os) && taskMatches(task, t.title, query.trim())) })).filter((t) => t.tasks.length),
+    [query, os],
   );
 
   const jump = (id: string) => document.getElementById(`topic-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -29,8 +29,8 @@ export default function Commands() {
   return (
     <>
       <ToolHeader title="Troubleshooting commands">
-        Everyday network troubleshooting commands for Windows and Debian, side by side. Fill in your host, port and interface names below and every
-        command updates, ready to copy.
+        Everyday network troubleshooting commands for ExtremeXOS switches, Windows and Debian. Fill in your host, port and interface names below and every command
+        updates, ready to copy.
       </ToolHeader>
 
       <Card>
@@ -41,7 +41,7 @@ export default function Commands() {
         <PlaceholderFields os={os} values={values} setters={setters} />
         {!query && (
           <div className="topic-chips">
-            {TOPICS.map((t) => (
+            {topics.map((t) => (
               <button key={t.id} type="button" className="chip" onClick={() => jump(t.id)}>
                 {t.title}
               </button>

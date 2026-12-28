@@ -390,6 +390,36 @@ export function validity(c: Decoded, now: Date): { state: 'valid' | 'expiring' |
   return { state: days < 30 ? 'expiring' : 'valid', days, text };
 }
 
+/**
+ * Longest lifetime in days of a publicly trusted TLS server certificate, by issue date.
+ * CA/Browser Forum Baseline Requirements, ballot SC-081v3.
+ */
+export const LIFETIME_LIMITS = [
+  { from: '2020-09-01', days: 398 },
+  { from: '2026-03-15', days: 200 },
+  { from: '2027-03-15', days: 100 },
+  { from: '2029-03-15', days: 47 },
+];
+
+const limitOn = (date: Date) => LIFETIME_LIMITS.filter((l) => date.getTime() >= Date.parse(l.from)).at(-1)?.days;
+
+/** Whole or started days, counting the last second, as the Baseline Requirements do. */
+export const lifetimeDays = (c: Decoded): number => Math.ceil((c.notAfter!.getTime() - c.notBefore!.getTime() + 1000) / DAY);
+
+/** For server certificates: is the lifetime too long, and how long may the next one be? */
+export function lifetimeNotes(c: Decoded, now: Date): { tone: 'info' | 'warn'; text: string }[] {
+  if (c.kind !== 'certificate' || c.isCa || isSelfIssued(c) || !c.extendedKeyUsage.some((u) => /server/i.test(u))) return [];
+  const days = lifetimeDays(c);
+  const limit = limitOn(c.notBefore!);
+  if (limit && days > limit) {
+    return [{ tone: 'warn', text: `Valid for ${days} days. Public CAs could issue at most ${limit} days on that date, so browsers accept this only from a private CA you installed yourself.` }];
+  }
+  // The next certificate is due around the expiry date, when a shorter limit may apply.
+  const renewal = c.notAfter!.getTime() > now.getTime() ? c.notAfter! : now;
+  const next = limitOn(renewal);
+  return next && next < days ? [{ tone: 'info', text: `The replacement can be valid for at most ${next} days if it comes from a public CA. This one has ${days}. Plan for automatic renewal.` }] : [];
+}
+
 /** Things worth pointing out to someone checking a certificate. */
 export function findings(c: Decoded): string[] {
   const out: string[] = [];

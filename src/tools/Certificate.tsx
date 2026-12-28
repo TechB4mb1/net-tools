@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Card, ErrorText, Field, KeyValue, Notice, TextArea, ToolHeader, type KVRow } from '../components/ui';
 import { colonHex, toPem, type Bytes } from '../lib/der';
-import { chainNotes, decodeText, findings, isSelfIssued, matchesHost, validity, type Decoded } from '../lib/x509';
+import { chainNotes, decodeText, findings, isSelfIssued, lifetimeDays, lifetimeNotes, matchesHost, validity, type Decoded } from '../lib/x509';
 
 const formatDate = (d: Date): string => `${d.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
 
@@ -49,6 +49,11 @@ function Item({ c, title, host }: { c: Decoded; title: string; host: string }) {
           {f}
         </Notice>
       ))}
+      {lifetimeNotes(c, new Date()).map((n) => (
+        <Notice key={n.text} tone={n.tone}>
+          {n.text}
+        </Notice>
+      ))}
       <KeyValue
         rows={[
           ['Subject', c.subject || '(empty)'],
@@ -56,6 +61,7 @@ function Item({ c, title, host }: { c: Decoded; title: string; host: string }) {
           listRow('Alternative names', c.altNames.map((n) => `${n.type}: ${n.value}`)),
           cert && ['Valid from', formatDate(c.notBefore!)],
           cert && ['Valid until', formatDate(c.notAfter!)],
+          cert && ['Lifetime', `${lifetimeDays(c)} days`],
           ['Public key', c.key.algorithm + (c.key.algorithm.startsWith('RSA') ? ` ${c.key.bits} bits` : '')],
           ['Signature', c.signatureAlgorithm],
           cert && ['Type', c.isCa ? `Certificate authority${c.pathLength !== undefined ? `, at most ${c.pathLength} level${c.pathLength === 1 ? '' : 's'} of sub-CAs` : ''}` : 'End entity'],

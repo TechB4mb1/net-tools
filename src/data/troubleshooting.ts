@@ -1,5 +1,5 @@
 /**
- * Network troubleshooting commands for Windows and Debian.
+ * Network troubleshooting commands for ExtremeXOS, Windows and Debian.
  *
  * Placeholders, filled in from the page's inputs:
  *   {host}     target host name or IP
@@ -7,6 +7,8 @@
  *   {gateway}  default gateway IP
  *   {iface}    Debian interface name (e.g. eth0, enp3s0, wlp2s0)
  *   {adapter}  Windows adapter name (e.g. Ethernet, Wi-Fi)
+ *   {swport}   EXOS switch port (1 or 1:1)
+ *   {vlan}     EXOS VLAN name
  */
 
 export interface Cmd {
@@ -23,8 +25,10 @@ export interface Cmd {
 export interface Task {
   id: string;
   title: string;
-  windows: Cmd[];
-  debian: Cmd[];
+  /** Platforms without a useful command are left out. */
+  exos?: Cmd[];
+  windows?: Cmd[];
+  debian?: Cmd[];
 }
 
 export interface Topic {
@@ -33,7 +37,7 @@ export interface Topic {
   tasks: Task[];
 }
 
-export const PLACEHOLDERS = ['host', 'port', 'gateway', 'iface', 'adapter'] as const;
+export const PLACEHOLDERS = ['host', 'port', 'gateway', 'iface', 'adapter', 'swport', 'vlan'] as const;
 export type Placeholder = (typeof PLACEHOLDERS)[number];
 
 export const TOPICS: Topic[] = [
@@ -44,6 +48,10 @@ export const TOPICS: Topic[] = [
       {
         id: 'ip-addr',
         title: 'Show IP addresses and settings',
+        exos: [
+          { cmd: 'show vlan', note: 'One line per VLAN, with its address' },
+          { cmd: 'show ipconfig vlan {vlan}' },
+        ],
         windows: [
           { cmd: 'ipconfig /all', note: 'Addresses, gateway, DNS servers, DHCP lease and MAC for every adapter' },
           { cmd: 'Get-NetIPConfiguration -Detailed', ps: true },
@@ -56,6 +64,10 @@ export const TOPICS: Topic[] = [
       {
         id: 'link-state',
         title: 'Check link state, speed and MAC',
+        exos: [
+          { cmd: 'show ports {swport} no-refresh', note: 'Link State A = active, R = ready but no link. Port State E = enabled, D = disabled' },
+          { cmd: 'show ports {swport} configuration no-refresh', note: 'Speed, duplex and auto-negotiation, set and actual' },
+        ],
         windows: [{ cmd: 'Get-NetAdapter | Format-Table Name, InterfaceDescription, Status, LinkSpeed, MacAddress', ps: true }],
         debian: [
           { cmd: 'ip -br link', note: 'NO-CARRIER means no cable or no link' },
@@ -65,6 +77,11 @@ export const TOPICS: Topic[] = [
       {
         id: 'iface-restart',
         title: 'Restart an interface',
+        exos: [
+          { cmd: 'restart ports {swport}', note: 'Restarts auto-negotiation. The link drops for a moment' },
+          { cmd: 'disable ports {swport}' },
+          { cmd: 'enable ports {swport}', note: 'Run it after the disable' },
+        ],
         windows: [{ cmd: 'Restart-NetAdapter -Name "{adapter}"', ps: true, admin: true, note: 'Drops remote sessions over this adapter' }],
         debian: [
           { cmd: 'sudo ifdown {iface} && sudo ifup {iface}', note: 'ifupdown (/etc/network/interfaces, the server default)' },
@@ -75,6 +92,10 @@ export const TOPICS: Topic[] = [
       {
         id: 'net-config',
         title: 'Show the network configuration source',
+        exos: [
+          { cmd: 'show configuration vlan', note: 'Configuration of one module. Leave out "vlan" for everything' },
+          { cmd: 'show configuration difference', note: 'What changed since the last save' },
+        ],
         windows: [{ cmd: 'netsh interface ipv4 show config', note: 'Static vs DHCP per interface' }],
         debian: [
           { cmd: 'cat /etc/network/interfaces /etc/network/interfaces.d/*', note: 'ifupdown configuration' },
@@ -84,8 +105,115 @@ export const TOPICS: Topic[] = [
       {
         id: 'hostname',
         title: 'Show host name',
+        exos: [{ cmd: 'show switch', note: 'Name, uptime, active image and configuration file' }],
         windows: [{ cmd: 'hostname' }],
         debian: [{ cmd: 'hostnamectl' }],
+      },
+    ],
+  },
+  {
+    id: 'switch',
+    title: 'Switch checks (ExtremeXOS)',
+    tasks: [
+      {
+        id: 'sw-find',
+        title: 'Find the port of a device',
+        exos: [
+          { cmd: 'show iparp {host}', note: '{host} must be an IP address. Gives the MAC address' },
+          { cmd: 'show fdb 00:11:22:33:44:55', note: 'Use the MAC address from above. If the port is an uplink, repeat this on the next switch' },
+          { cmd: 'show fdb ports {swport}', note: 'The other way round: what is behind this port' },
+        ],
+      },
+      {
+        id: 'sw-neighbors',
+        title: 'See which device is connected',
+        exos: [
+          { cmd: 'show lldp neighbors', note: 'Switches, access points and phones of any brand' },
+          { cmd: 'show edp ports all', note: 'Other Extreme switches' },
+        ],
+      },
+      {
+        id: 'sw-vlan',
+        title: 'Check the VLANs of a port',
+        exos: [
+          { cmd: 'show vlan {vlan}', note: 'Lists tagged and untagged ports. * means the port has link' },
+          { cmd: 'show vlan ports {swport} detail', note: 'All VLANs of one port' },
+        ],
+      },
+      {
+        id: 'sw-load',
+        title: 'Check load and optical power',
+        exos: [
+          { cmd: 'show ports {swport} utilization', note: 'Share of the link speed. Press space to change the view' },
+          { cmd: 'show ports {swport} transceiver information', note: 'Received power in dBm. Compare it with the data sheet of the transceiver' },
+        ],
+      },
+      {
+        id: 'sw-poe',
+        title: 'Check Power over Ethernet',
+        exos: [
+          { cmd: 'show inline-power', note: 'Power budget and use of the switch' },
+          { cmd: 'show inline-power info ports {swport}', note: 'State, class and power of one device' },
+          { cmd: 'disable inline-power ports {swport}', note: 'Turns the device off' },
+          { cmd: 'enable inline-power ports {swport}', note: 'Turns it on again. Together, a restart of the device' },
+        ],
+      },
+      {
+        id: 'sw-lag',
+        title: 'Check link aggregation and MLAG',
+        exos: [
+          { cmd: 'show sharing', note: 'Groups and their member ports' },
+          { cmd: 'show lacp' },
+          { cmd: 'show lacp lag {swport}', note: 'Partner and state of each member. {swport} is the master port' },
+          { cmd: 'show mlag peer', note: 'Checkpoint Status has to be Up' },
+          { cmd: 'show mlag ports', note: 'Local and remote link of each MLAG' },
+        ],
+      },
+      {
+        id: 'sw-loop',
+        title: 'Look for loops',
+        exos: [
+          { cmd: 'show stpd detail', note: 'Topology changes and the root bridge' },
+          { cmd: 'show elrp', note: 'Ports that were disabled because of a loop' },
+          { cmd: 'configure elrp-client one-shot {vlan} ports all interval 1 seconds retry 3 print', note: 'Tests one VLAN now. Needs "enable elrp-client"' },
+        ],
+      },
+      {
+        id: 'sw-routing',
+        title: 'Check routing neighbors',
+        exos: [
+          { cmd: 'show ospf neighbor', note: 'FULL is good. 2WAY is normal between two routers that are not DR or BDR' },
+          { cmd: 'show bgp neighbor' },
+          { cmd: 'show vrrp', note: 'Which switch is master' },
+        ],
+      },
+      {
+        id: 'sw-health',
+        title: 'Check hardware, CPU and memory',
+        exos: [
+          { cmd: 'show cpu-monitoring' },
+          { cmd: 'show memory' },
+          { cmd: 'show temperature' },
+          { cmd: 'show fans' },
+          { cmd: 'show power' },
+        ],
+      },
+      {
+        id: 'sw-version',
+        title: 'Show software version and time',
+        exos: [
+          { cmd: 'show version' },
+          { cmd: 'show ntp association', note: 'Reach above 0 means that the server answers' },
+          { cmd: 'show switch', note: 'Current time, uptime and which image starts next' },
+        ],
+      },
+      {
+        id: 'sw-save',
+        title: 'Save the configuration',
+        exos: [
+          { cmd: 'show configuration difference', note: 'Review first' },
+          { cmd: 'save configuration' },
+        ],
       },
     ],
   },
@@ -111,6 +239,7 @@ export const TOPICS: Topic[] = [
       {
         id: 'dhcp-lease',
         title: 'Show the current lease',
+        exos: [{ cmd: 'show dhcp-client state', note: 'Only for VLANs where the switch itself uses DHCP' }],
         windows: [{ cmd: 'ipconfig /all', note: 'See "DHCP Server", "Lease Obtained" and "Lease Expires"' }],
         debian: [
           { cmd: 'cat /var/lib/dhcp/dhclient*.leases', note: 'isc-dhcp-client' },
@@ -126,6 +255,11 @@ export const TOPICS: Topic[] = [
       {
         id: 'ping',
         title: 'Ping a host',
+        exos: [
+          { cmd: 'ping {host}' },
+          { cmd: 'ping vr VR-Mgmt {host}', note: 'From the management port. Without "vr", VR-Default is used' },
+          { cmd: 'ping continuous {host}', note: 'Continuous; stop with Ctrl+C' },
+        ],
         windows: [
           { cmd: 'ping {host}' },
           { cmd: 'ping -t {host}', note: 'Continuous; stop with Ctrl+C' },
@@ -140,18 +274,21 @@ export const TOPICS: Topic[] = [
       {
         id: 'ping-gateway',
         title: 'Ping the default gateway',
+        exos: [{ cmd: 'ping {gateway}' }],
         windows: [{ cmd: 'ping {gateway}' }],
         debian: [{ cmd: 'ping -c 4 {gateway}' }],
       },
       {
         id: 'ping-internet',
         title: 'Ping a public IP (bypasses DNS)',
+        exos: [{ cmd: 'ping 1.1.1.1' }],
         windows: [{ cmd: 'ping 1.1.1.1' }],
         debian: [{ cmd: 'ping -c 4 1.1.1.1' }],
       },
       {
         id: 'tcp-port',
         title: 'Test a TCP port',
+        exos: [{ cmd: 'telnet {host} {port}', note: 'A connection means the port is open. Works for TCP only' }],
         windows: [{ cmd: 'Test-NetConnection {host} -Port {port}', ps: true, note: 'TcpTestSucceeded : True means the port is open' }],
         debian: [
           { cmd: 'nc -zv {host} {port}', pkg: 'netcat-openbsd' },
@@ -161,6 +298,10 @@ export const TOPICS: Topic[] = [
       {
         id: 'traceroute',
         title: 'Trace the route',
+        exos: [
+          { cmd: 'traceroute {host}' },
+          { cmd: 'traceroute vr VR-Mgmt {host}', note: 'From the management port' },
+        ],
         windows: [
           { cmd: 'tracert -d {host}', note: '-d skips reverse DNS, which is much faster' },
           { cmd: 'pathping {host}', note: 'Per-hop loss statistics; takes a few minutes' },
@@ -194,6 +335,7 @@ export const TOPICS: Topic[] = [
       {
         id: 'dns-lookup',
         title: 'Resolve a name',
+        exos: [{ cmd: 'nslookup {host}' }],
         windows: [{ cmd: 'nslookup {host}' }, { cmd: 'Resolve-DnsName {host}', ps: true }],
         debian: [
           { cmd: 'getent ahosts {host}', note: 'Uses the system resolver, including /etc/hosts' },
@@ -224,6 +366,7 @@ export const TOPICS: Topic[] = [
       {
         id: 'dns-config',
         title: 'Show which DNS servers are used',
+        exos: [{ cmd: 'show dns-client' }],
         windows: [{ cmd: 'Get-DnsClientServerAddress -AddressFamily IPv4', ps: true }],
         debian: [
           { cmd: 'cat /etc/resolv.conf' },
@@ -253,24 +396,34 @@ export const TOPICS: Topic[] = [
       {
         id: 'routes',
         title: 'Show the routing table',
+        exos: [
+          { cmd: 'show iproute' },
+          { cmd: 'show iproute ipv6' },
+        ],
         windows: [{ cmd: 'route print -4' }, { cmd: 'Get-NetRoute -AddressFamily IPv4', ps: true }],
         debian: [{ cmd: 'ip route' }, { cmd: 'ip -6 route' }],
       },
       {
         id: 'default-gw',
         title: 'Show the default gateway',
+        exos: [{ cmd: 'show iproute', note: 'The entry "Default Route" or 0.0.0.0/0' }],
         windows: [{ cmd: 'Get-NetRoute -DestinationPrefix 0.0.0.0/0', ps: true }, { cmd: 'ipconfig | findstr /i "Gateway"' }],
         debian: [{ cmd: 'ip route show default' }],
       },
       {
         id: 'route-get',
         title: 'Which route and source address reach a host',
+        exos: [{ cmd: 'rtlookup {host}', note: '{host} must be an IP address' }],
         windows: [{ cmd: 'Find-NetRoute -RemoteIPAddress {host}', ps: true, note: '{host} must be an IP address' }],
         debian: [{ cmd: 'ip route get {host}', note: '{host} must be an IP address' }],
       },
       {
         id: 'route-add',
         title: 'Add a temporary static route',
+        exos: [
+          { cmd: 'configure iproute add 10.0.0.0/8 {gateway}', note: 'Active at once. Lost on reboot unless you save the configuration' },
+          { cmd: 'configure iproute delete 10.0.0.0/8 {gateway}' },
+        ],
         windows: [{ cmd: 'route add 10.0.0.0 mask 255.0.0.0 {gateway}', admin: true, note: 'Add -p to keep it after a reboot' }],
         debian: [
           { cmd: 'sudo ip route add 10.0.0.0/8 via {gateway}', note: 'Lost on reboot; for ifupdown add an "up ip route add ..." line to /etc/network/interfaces' },
@@ -285,12 +438,17 @@ export const TOPICS: Topic[] = [
       {
         id: 'arp',
         title: 'Show the ARP / neighbor table',
+        exos: [
+          { cmd: 'show iparp' },
+          { cmd: 'show fdb', note: 'MAC address table: which MAC is behind which port' },
+        ],
         windows: [{ cmd: 'arp -a' }, { cmd: 'Get-NetNeighbor -AddressFamily IPv4', ps: true }],
         debian: [{ cmd: 'ip neigh' }],
       },
       {
         id: 'arp-gateway',
         title: "Check the gateway's MAC address",
+        exos: [{ cmd: 'show iparp {gateway}' }],
         windows: [{ cmd: 'arp -a {gateway}', note: 'No entry after pinging the gateway points to a layer 2 problem' }],
         debian: [
           { cmd: 'ip neigh show {gateway}', note: 'FAILED or INCOMPLETE points to a layer 2 problem' },
@@ -300,6 +458,10 @@ export const TOPICS: Topic[] = [
       {
         id: 'arp-flush',
         title: 'Clear the ARP cache',
+        exos: [
+          { cmd: 'clear iparp {host}', note: '{host} must be an IP address' },
+          { cmd: 'clear iparp vlan {vlan}' },
+        ],
         windows: [{ cmd: 'arp -d *', admin: true }, { cmd: 'netsh interface ip delete arpcache', admin: true }],
         debian: [{ cmd: 'sudo ip neigh flush dev {iface}' }],
       },
@@ -312,6 +474,7 @@ export const TOPICS: Topic[] = [
       {
         id: 'listening',
         title: 'List listening ports',
+        exos: [{ cmd: 'show management', note: 'Which management services are on: SSH, Telnet, SNMP, web' }],
         windows: [
           { cmd: 'netstat -ano | findstr LISTENING', note: 'Last column is the process ID' },
           { cmd: 'Get-NetTCPConnection -State Listen | Sort-Object LocalPort', ps: true },
@@ -331,6 +494,7 @@ export const TOPICS: Topic[] = [
       {
         id: 'connections',
         title: 'List active connections',
+        exos: [{ cmd: 'show session', note: 'Who is logged in to the switch' }],
         windows: [{ cmd: 'netstat -ano' }, { cmd: 'Get-NetTCPConnection -State Established', ps: true }],
         debian: [{ cmd: 'ss -tunp', note: 'Run with sudo to see other users’ processes' }, { cmd: 'ss -s', note: 'Summary counts per state' }],
       },
@@ -343,6 +507,10 @@ export const TOPICS: Topic[] = [
       {
         id: 'fw-status',
         title: 'Show firewall status and rules',
+        exos: [
+          { cmd: 'show access-list', note: 'Which ACL is applied where' },
+          { cmd: 'show access-list counter', note: 'Hits, for entries with a counter' },
+        ],
         windows: [
           { cmd: 'Get-NetFirewallProfile | Format-Table Name, Enabled, DefaultInboundAction, DefaultOutboundAction', ps: true },
           { cmd: 'Get-NetConnectionProfile', ps: true, note: 'Shows whether the network is Public, Private or Domain' },
@@ -427,6 +595,7 @@ export const TOPICS: Topic[] = [
       {
         id: 'mtu-test',
         title: 'Test the path MTU (1500-byte packets)',
+        exos: [{ cmd: 'ping count 3 start-size 1472 dont-fragment {host}', note: 'Assumes the size is the data without headers, as on other systems' }],
         windows: [{ cmd: 'ping -f -l 1472 {host}', note: '"Packet needs to be fragmented" means the path MTU is below 1500' }],
         debian: [{ cmd: 'ping -M do -s 1472 -c 3 {host}', note: '"message too long" means the path MTU is below 1500' }, { cmd: 'tracepath -n {host}', pkg: 'iputils-tracepath' }],
       },
@@ -439,6 +608,12 @@ export const TOPICS: Topic[] = [
       {
         id: 'counters',
         title: 'Check interface errors and drops',
+        exos: [
+          { cmd: 'show ports {swport} rxerrors no-refresh', note: 'Rx CRC points to a cable, transceiver or dirty fiber' },
+          { cmd: 'show ports {swport} txerrors no-refresh' },
+          { cmd: 'show ports {swport} statistics no-refresh' },
+          { cmd: 'clear counters ports {swport}', note: 'Then watch whether errors come back' },
+        ],
         windows: [{ cmd: 'Get-NetAdapterStatistics -Name "{adapter}"', ps: true }, { cmd: 'netstat -e' }],
         debian: [{ cmd: 'ip -s link show {iface}' }, { cmd: 'sudo ethtool -S {iface}', pkg: 'ethtool', note: 'Driver-level counters (CRC errors, etc.)' }],
       },
@@ -460,6 +635,10 @@ export const TOPICS: Topic[] = [
       {
         id: 'logs',
         title: 'Read network logs',
+        exos: [
+          { cmd: 'show log severity warning', note: 'Warnings and worse, newest first' },
+          { cmd: 'show log match {swport}', note: 'Entries that contain a text' },
+        ],
         windows: [{ cmd: 'Get-WinEvent -LogName "Microsoft-Windows-Dhcp-Client/Admin" -MaxEvents 20', ps: true }],
         debian: [
           { cmd: 'journalctl -u networking -b', note: 'ifupdown' },
@@ -499,11 +678,12 @@ export const CHECKLIST: ChecklistStep[] = [
     title: 'Is there a link?',
     why: 'Nothing above layer 1 works without a link. Rule out the cable, switch port, or Wi-Fi association first.',
     lookFor: [
+      'ExtremeXOS: Link State A means the link is up. R means the port is on but sees nothing.',
       'Windows: Status "Up" and the expected LinkSpeed. "Disconnected" means no cable or no link.',
       'Debian: state UP. NO-CARRIER means no cable or no link.',
       'A speed lower than expected (e.g. 100 Mb/s on a gigabit port) often means a bad cable.',
     ],
-    tasks: ['link-state', 'wifi-status'],
+    tasks: ['link-state', 'sw-neighbors', 'wifi-status'],
   },
   {
     title: 'Is there a valid IP address?',
@@ -513,7 +693,7 @@ export const CHECKLIST: ChecklistStep[] = [
       'An address from an unexpected subnet means the port may be in the wrong VLAN.',
       'Check that a default gateway and DNS servers are present.',
     ],
-    tasks: ['ip-addr', 'dhcp-renew'],
+    tasks: ['ip-addr', 'sw-vlan', 'dhcp-renew'],
     link: { href: '#/ipv4', label: 'Check the subnet in the IPv4 calculator' },
   },
   {
@@ -579,9 +759,11 @@ export const DEFAULT_VALUES: PlaceholderValues = {
   gateway: '192.168.1.1',
   iface: 'eth0',
   adapter: 'Ethernet',
+  swport: '1:1',
+  vlan: 'Default',
 };
 
 /** Replace {placeholders} with the given values (blank values fall back to the defaults). */
 export function fillCommand(cmd: string, values: Partial<PlaceholderValues>): string {
-  return cmd.replace(/\{(host|port|gateway|iface|adapter)\}/g, (_, key: Placeholder) => values[key]?.trim() || DEFAULT_VALUES[key]);
+  return cmd.replace(/\{(host|port|gateway|iface|adapter|swport|vlan)\}/g, (_, key: Placeholder) => values[key]?.trim() || DEFAULT_VALUES[key]);
 }

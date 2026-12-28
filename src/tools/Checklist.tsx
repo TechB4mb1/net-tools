@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { OsToggle, PlaceholderFields, TaskCommands, useTroubleshootingInputs } from '../components/commands';
+import { hasCommands, OsToggle, PlaceholderFields, TaskCommands, useTroubleshootingInputs } from '../components/commands';
 import { Card, ToolHeader } from '../components/ui';
 import { CHECKLIST, getTask } from '../data/troubleshooting';
 
@@ -84,7 +84,7 @@ export default function Checklist() {
                   </ul>
                   {step.tasks.map((id) => {
                     const task = getTask(id);
-                    return task ? <TaskCommands key={id} task={task} os={os} values={values} /> : null;
+                    return task && hasCommands(task, os) ? <TaskCommands key={id} task={task} os={os} values={values} /> : null;
                   })}
                   {step.link && (
                     <p className="step-link">

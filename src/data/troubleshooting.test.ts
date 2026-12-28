@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHECKLIST, fillCommand, getTask, PLACEHOLDERS, TOPICS } from './troubleshooting';
 
 const allTasks = TOPICS.flatMap((t) => t.tasks);
-const allCmds = allTasks.flatMap((t) => [...t.windows.map((c) => ({ c, os: 'windows' })), ...t.debian.map((c) => ({ c, os: 'debian' }))]);
+const allCmds = allTasks.flatMap((t) => (['exos', 'windows', 'debian'] as const).flatMap((os) => (t[os] ?? []).map((c) => ({ c, os }))));
 
 describe('troubleshooting data', () => {
   it('has unique task ids', () => {
@@ -10,11 +10,12 @@ describe('troubleshooting data', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('gives every task commands for both platforms', () => {
+  it('covers Windows and Debian together, and has switch tasks for EXOS only', () => {
     for (const t of allTasks) {
-      expect(t.windows.length, t.id).toBeGreaterThan(0);
-      expect(t.debian.length, t.id).toBeGreaterThan(0);
+      expect(!!t.windows?.length, t.id).toBe(!!t.debian?.length);
+      if (!t.windows) expect(t.exos?.length, t.id).toBeGreaterThan(0);
     }
+    expect(allTasks.filter((t) => t.exos).length).toBeGreaterThan(25);
   });
 
   it('only uses known placeholders', () => {
@@ -28,7 +29,7 @@ describe('troubleshooting data', () => {
   it('keeps platform-specific fields on the right platform', () => {
     for (const { c, os } of allCmds) {
       if (os === 'windows') expect(c.pkg, c.cmd).toBeUndefined();
-      if (os === 'debian') {
+      if (os !== 'windows') {
         expect(c.ps, c.cmd).toBeUndefined();
         expect(c.admin, c.cmd).toBeUndefined();
       }

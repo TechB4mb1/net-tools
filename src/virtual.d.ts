@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 declare module 'virtual:oui' {
   /** De-duplicated vendor names. */
   export const names: string[];

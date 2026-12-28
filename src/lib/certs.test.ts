@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { effectiveSans, fileStem, generateCsr, KEY_TYPES, normalizeDnsName, opensslCommand, parseSan, validateRequest, type CsrRequest } from './csr';
 import { decodeOid, encodeOid, encodeUnsigned, hex, parsePem, readNode } from './der';
-import { chainNotes, decodeText, findings, isSelfIssued, matchesHost, validity } from './x509';
+import { chainNotes, decodeText, findings, isSelfIssued, lifetimeDays, lifetimeNotes, matchesHost, validity, type Decoded } from './x509';
 
 const request = (over: Partial<CsrRequest> = {}): CsrRequest => ({
   subject: { cn: 'www.example.com', o: "Müller's Netz/Werk + Co", ou: '', l: 'Berlin', st: '', c: 'de' },
@@ -193,5 +193,26 @@ describe.skipIf(!hasOpenssl)('against OpenSSL', () => {
     expect([t(-20), t(-5), t(2)]).toEqual(['future', 'expiring', 'expired']);
     expect(chainNotes([leaf, ca])).toEqual([]);
     expect(chainNotes([ca, leaf])).toHaveLength(1);
+  });
+});
+
+describe('certificate lifetime', () => {
+  const cert = (from: string, to: string, over: Partial<Decoded> = {}) =>
+    ({ kind: 'certificate', isCa: false, subjectRaw: 'a', issuerRaw: 'b', extendedKeyUsage: ['Server authentication'], notBefore: new Date(`${from}T00:00:00Z`), notAfter: new Date(`${to}T23:59:59Z`), ...over }) as Decoded;
+  const now = new Date('2026-12-28T00:00:00Z');
+
+  it('counts started days', () => {
+    expect(lifetimeDays(cert('2026-03-01', '2026-03-10'))).toBe(10);
+  });
+  it('compares with the limit on the issue date', () => {
+    expect(lifetimeNotes(cert('2026-06-01', '2027-06-01'), now)[0]).toMatchObject({ tone: 'warn', text: expect.stringContaining('at most 200 days') });
+    expect(lifetimeNotes(cert('2026-03-01', '2027-03-01'), now)[0].text).toContain('replacement can be valid for at most 200 days');
+  });
+  it('names the limit that applies at renewal', () => {
+    expect(lifetimeNotes(cert('2026-10-01', '2027-04-01'), now)).toEqual([{ tone: 'info', text: expect.stringContaining('at most 100 days') }]);
+    expect(lifetimeNotes(cert('2026-11-01', '2027-01-20'), now)).toEqual([]);
+  });
+  it('leaves CA, self-issued and client certificates alone', () => {
+    for (const over of [{ isCa: true }, { issuerRaw: 'a' }, { extendedKeyUsage: ['Client authentication'] }]) expect(lifetimeNotes(cert('2026-06-01', '2036-06-01', over), now)).toEqual([]);
   });
 });
