@@ -1,10 +1,13 @@
 /** Generate ACL / prefix-list / address-list lines from prefixes. */
+import { exosName } from './exos';
 import { formatIP } from './ip';
 import { formatMaskV4, formatPrefix, formatWildcardV4, type Prefix } from './prefix';
 
-export type AclStyle = 'cisco-standard' | 'cisco-extended' | 'cisco-prefix-list' | 'juniper-prefix-list' | 'mikrotik-address-list';
+export type AclStyle = 'exos-acl' | 'exos-route-policy' | 'cisco-standard' | 'cisco-extended' | 'cisco-prefix-list' | 'juniper-prefix-list' | 'mikrotik-address-list';
 
 export const ACL_STYLES: { id: AclStyle; label: string }[] = [
+  { id: 'exos-acl', label: 'ExtremeXOS ACL policy' },
+  { id: 'exos-route-policy', label: 'ExtremeXOS routing policy (prefix list)' },
   { id: 'cisco-standard', label: 'Cisco IOS standard ACL' },
   { id: 'cisco-extended', label: 'Cisco IOS extended ACL' },
   { id: 'cisco-prefix-list', label: 'Cisco IOS prefix-list' },
@@ -16,11 +19,13 @@ export interface AclOptions {
   style: AclStyle;
   name: string;
   action: 'permit' | 'deny';
-  /** Extended ACLs: match the prefixes as source or destination. */
+  /** Extended and EXOS ACLs: match the prefixes as source or destination. */
   match: 'source' | 'destination';
   /** Sequence numbering for prefix-lists and named ACLs (0 = omit). */
   seqStart: number;
   seqStep: number;
+  /** EXOS ACLs: close a permit list with a deny, because EXOS forwards what no entry matches. */
+  denyRest?: boolean;
 }
 
 /** Cisco address/wildcard operand: "any", "host x" or "x wildcard". */
@@ -39,6 +44,52 @@ function ciscoV6Operand(p: Prefix): string {
 
 const sanitizeName = (name: string, fallback: string) => name.trim().replace(/\s+/g, '_') || fallback;
 
+export interface ExosPolicy {
+  name: string;
+  /** Content of the .pol file. */
+  code: string;
+  /** Commands that create, check and apply it. */
+  apply: string;
+}
+
+const exosEntry = (name: string, conditions: string[], action: string, match: 'all' | 'any' = 'all'): string =>
+  [`entry ${name} {`, `    if match ${match} {`, ...conditions.map((c) => `        ${c};`), '    } then {', `        ${action};`, '    }', '}'].join('\n');
+
+/** EXOS keeps ACLs and route filters in policy files, which are then applied by name. */
+export function exosPolicies(prefixes: Prefix[], opts: AclOptions): ExosPolicy[] {
+  const v4 = prefixes.filter((p) => p.version === 4);
+  const v6 = prefixes.filter((p) => p.version === 6);
+  const name = exosName(/^\d+$/.test(opts.name.trim()) ? `acl-${opts.name.trim()}` : opts.name, 'NET-TOOLS').slice(0, 29);
+
+  if (opts.style === 'exos-route-policy') {
+    // BGP does not accept IPv4 and IPv6 routes in the same policy file.
+    return [v4, v6].flatMap((list, i): ExosPolicy[] => {
+      if (!list.length) return [];
+      const file = i && v4.length ? `${name}-V6` : name;
+      const code = exosEntry(`${opts.action}-routes`, list.map((p) => `nlri ${formatPrefix(p)} exact`), opts.action, 'any');
+      const family = i ? 'address-family ipv6-unicast ' : '';
+      return [{ name: file, code, apply: [`edit policy ${file}`, `check policy ${file}`, `configure bgp neighbor <neighbor> ${family}route-policy in ${file}`].join('\n') }];
+    });
+  }
+
+  if (!prefixes.length) return [];
+  const field = `${opts.match}-address`;
+  const start = opts.seqStart > 0 ? opts.seqStart : 1;
+  const step = opts.seqStart > 0 ? Math.max(1, opts.seqStep) : 1;
+  const entry = (p: Prefix, i: number) => exosEntry(`${opts.action}-${start + i * step}`, [`${field} ${formatPrefix(p)}`], opts.action);
+  const close = opts.action === 'permit' && opts.denyRest;
+  // All IPv4 entries come before all IPv6 entries: alternating them uses more ACL hardware slices.
+  // The closing denies match IP only. An entry without conditions would also drop ARP.
+  const entries = v4.map(entry);
+  if (close && v4.length) entries.push(exosEntry('deny-rest', [`${field} 0.0.0.0/0`], 'deny'));
+  entries.push(...v6.map((p, i) => entry(p, v4.length + i)));
+  if (close && v6.length) {
+    // Without ICMPv6 there is no neighbor discovery, and IPv6 stops working altogether.
+    entries.push(exosEntry('permit-icmpv6', [`${field} ::/0`, 'protocol 58'], 'permit'), exosEntry('deny-rest-v6', [`${field} ::/0`], 'deny'));
+  }
+  return [{ name, code: entries.join('\n'), apply: [`edit policy ${name}`, `check policy ${name} access-list`, `configure access-list ${name} vlan <vlan> ingress`].join('\n') }];
+}
+
 /** Generate configuration lines. IPv4 and IPv6 prefixes are emitted in separate blocks. */
 export function generateAcl(prefixes: Prefix[], opts: AclOptions): string {
   const v4 = prefixes.filter((p) => p.version === 4);
@@ -49,6 +100,11 @@ export function generateAcl(prefixes: Prefix[], opts: AclOptions): string {
   const out: string[] = [];
 
   switch (opts.style) {
+    case 'exos-acl':
+    case 'exos-route-policy':
+      return exosPolicies(prefixes, opts)
+        .map((p) => p.code)
+        .join('\n\n');
     case 'cisco-standard':
     case 'cisco-extended': {
       const extended = opts.style === 'cisco-extended';

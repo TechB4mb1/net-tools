@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Card, Checkbox, CodeBlock, ErrorText, Field, KeyValue, LineErrors, Select, TextArea, ToolHeader } from '../components/ui';
+import { Card, Checkbox, CodeBlock, ErrorText, Field, KeyValue, LineErrors, Notice, Select, TextArea, ToolHeader } from '../components/ui';
 import { useQueryNumber, useQueryState } from '../hooks';
-import { ACL_STYLES, generateAcl, maskTable, type AclOptions, type AclStyle } from '../lib/acl';
+import { ACL_STYLES, exosPolicies, generateAcl, maskTable, type AclOptions } from '../lib/acl';
 import { parseIPv4 } from '../lib/ip';
 import { formatMaskV4, formatWildcardV4, maskToLen, parseList, parseRangeOrPrefix, rangeToPrefixes, summarize, type Range } from '../lib/prefix';
 
@@ -51,13 +51,15 @@ function MaskConverter() {
 
 export default function Acl() {
   const [text, setText] = useQueryState('q', EXAMPLE);
-  const [style, setStyle] = useQueryState('style', 'cisco-standard');
+  const [styleRaw, setStyle] = useQueryState('style', 'exos-acl');
+  const style = ACL_STYLES.find((s) => s.id === styleRaw)?.id ?? 'exos-acl';
   const [name, setName] = useQueryState('name', 'MGMT-ACCESS');
   const [action, setAction] = useQueryState('action', 'permit');
   const [match, setMatch] = useQueryState('match', 'source');
   const [seqStart, setSeqStart] = useQueryNumber('seq', 10);
   const [seqStep, setSeqStep] = useQueryNumber('step', 10);
   const [merge, setMerge] = useQueryState('merge', '0');
+  const [denyRest, setDenyRest] = useQueryState('rest', '1');
   const [showTable, setShowTable] = useState(false);
 
   const r = useMemo(() => {
@@ -65,22 +67,26 @@ export default function Acl() {
     const ranges = entries.filter((e) => e.value).map((e) => e.value as Range);
     const prefixes = merge === '1' ? summarize(ranges) : ranges.flatMap(rangeToPrefixes);
     const opts: AclOptions = {
-      style: style as AclStyle,
+      style,
       name,
       action: action as 'permit' | 'deny',
       match: match as 'source' | 'destination',
       seqStart,
       seqStep,
+      denyRest: denyRest === '1',
     };
-    return { entries, prefixes, code: generateAcl(prefixes, opts) };
-  }, [text, style, name, action, match, seqStart, seqStep, merge]);
+    const exos = style.startsWith('exos') ? exosPolicies(prefixes, opts) : null;
+    return { entries, prefixes, exos, code: exos ? '' : generateAcl(prefixes, opts) };
+  }, [text, style, name, action, match, seqStart, seqStep, merge, denyRest]);
 
-  const usesSeq = style === 'cisco-prefix-list' || ((style === 'cisco-standard' || style === 'cisco-extended') && !/^\d+$/.test(name.trim()));
+  const cisco = style.startsWith('cisco');
+  const mixed = r.prefixes.some((p) => p.version === 4) && r.prefixes.some((p) => p.version === 6);
+  const usesSeq = style === 'exos-acl' || style === 'cisco-prefix-list' || ((style === 'cisco-standard' || style === 'cisco-extended') && !/^\d+$/.test(name.trim()));
 
   return (
     <>
       <ToolHeader title="ACL & wildcard builder">
-        Turns a list of prefixes, addresses or ranges into ACL, prefix-list or address-list lines. Ranges are split into exact CIDR blocks.
+        Turns a list of prefixes, addresses or ranges into an ACL, prefix list or address list for your device. Ranges are split into exact CIDR blocks.
       </ToolHeader>
 
       <div className="split">
@@ -90,8 +96,8 @@ export default function Acl() {
           <Checkbox label="Summarize before generating (fewest lines)" checked={merge === '1'} onChange={(v) => setMerge(v ? '1' : '0')} />
         </Card>
         <Card title="Options">
-          <Select label="Format" value={style} onChange={setStyle} options={ACL_STYLES.map((s) => ({ value: s.id, label: s.label }))} />
-          <Field label="Name or number" value={name} onChange={setName} hint="A number gives a numbered Cisco ACL (e.g. 10 or 110)." />
+          <Select label="Format" value={style as string} onChange={setStyle} options={ACL_STYLES.map((s) => ({ value: s.id as string, label: s.label }))} />
+          <Field label={cisco ? 'Name or number' : 'Name'} value={name} onChange={setName} hint={cisco ? 'A number gives a numbered Cisco ACL (e.g. 10 or 110).' : undefined} />
           <div className="row">
             <Select
               label="Action"
@@ -102,7 +108,7 @@ export default function Acl() {
                 { value: 'deny', label: 'deny' },
               ]}
             />
-            {style === 'cisco-extended' && (
+            {(style === 'cisco-extended' || style === 'exos-acl') && (
               <Select
                 label="Match prefixes as"
                 value={match}
@@ -116,16 +122,42 @@ export default function Acl() {
           </div>
           {usesSeq && (
             <div className="row">
-              <Field label="First sequence (0 = none)" type="number" value={String(seqStart)} onChange={(v) => setSeqStart(Math.max(0, Number(v) || 0))} />
+              <Field label={style === 'exos-acl' ? 'First entry number' : 'First sequence (0 = none)'} type="number" value={String(seqStart)} onChange={(v) => setSeqStart(Math.max(0, Number(v) || 0))} />
               <Field label="Step" type="number" value={String(seqStep)} onChange={(v) => setSeqStep(Math.max(1, Number(v) || 1))} />
             </div>
           )}
+          {style === 'exos-acl' && action === 'permit' && <Checkbox label="Deny everything else" checked={denyRest === '1'} onChange={(v) => setDenyRest(v ? '1' : '0')} />}
         </Card>
       </div>
 
-      <Card title={`Output (${r.prefixes.length} prefix${r.prefixes.length === 1 ? '' : 'es'})`}>
-        <CodeBlock code={r.code} empty="Enter at least one prefix." />
-      </Card>
+      {style === 'exos-acl' && action === 'permit' && denyRest !== '1' && (
+        <Notice tone="warn">EXOS forwards packets that no entry matches, so a list of permits alone blocks nothing.</Notice>
+      )}
+      {style === 'exos-acl' && mixed && (
+        <Notice>
+          This list has IPv4 and IPv6 entries in one file, because a VLAN or port takes only one ACL. Each entry matches one of the two. Extreme recommends a single address family per ACL, so test it before you rely on it.
+        </Notice>
+      )}
+
+      {r.exos?.length ? (
+        r.exos.map((p) => (
+          <Card key={p.name} title={`Policy file ${p.name}.pol`}>
+            <CodeBlock code={p.code} />
+            <h3>On the switch</h3>
+            <CodeBlock code={p.apply} />
+            <p className="hint">
+              <code>edit policy</code> opens an editor: press <code>i</code>, paste the file, then press Esc and type <code>:wq</code>.{' '}
+              {style === 'exos-acl'
+                ? 'Replace <vlan> with the VLAN name, or use "ports 1:1" instead of the VLAN part.'
+                : 'Routes that no entry matches are denied. Replace <neighbor> with the BGP neighbor address.'}
+            </p>
+          </Card>
+        ))
+      ) : (
+        <Card title={`Output (${r.prefixes.length} prefix${r.prefixes.length === 1 ? '' : 'es'})`}>
+          <CodeBlock code={r.code} empty="Enter at least one prefix." />
+        </Card>
+      )}
 
       <Card
         title="Mask ↔ wildcard"

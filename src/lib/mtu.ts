@@ -121,3 +121,76 @@ export const mssFor = (mtu: number, ip: OuterIP): number => mtu - ipHeader(ip) -
 
 /** ICMP echo payload size that produces a packet of exactly `mtu` bytes. */
 export const pingPayload = (mtu: number, ip: OuterIP): number => mtu - ipHeader(ip) - 8;
+
+export type MtuPlatform = 'exos' | 'cisco-ios' | 'junos' | 'routeros' | 'linux';
+
+export const MTU_PLATFORMS: { value: MtuPlatform; label: string }[] = [
+  { value: 'exos', label: 'ExtremeXOS / Switch Engine' },
+  { value: 'cisco-ios', label: 'Cisco IOS / IOS-XE' },
+  { value: 'junos', label: 'Juniper Junos (SRX)' },
+  { value: 'routeros', label: 'MikroTik RouterOS' },
+  { value: 'linux', label: 'Linux (iptables)' },
+];
+
+/** Limits from the EXOS command reference. */
+const EXOS_IP_MTU = { min: 1500, max: 9194 };
+const EXOS_MSS = { min: 536, max: { ip: 9130, ipv6: 9110 } };
+
+/** Device commands for a link IP MTU and the inner MTU that results from the layers on it. */
+export function mtuConfig(platform: MtuPlatform, linkMtu: number, mtu: number, layers: Layer[]): string {
+  const mss4 = mssFor(mtu, 4);
+  const mss6 = mssFor(mtu, 6);
+  switch (platform) {
+    case 'exos': {
+      const out: string[] = [];
+      if (linkMtu > EXOS_IP_MTU.min) {
+        out.push('# Link MTU, on every switch along the path', 'enable jumbo-frame ports all', `configure ip-mtu ${Math.min(linkMtu, EXOS_IP_MTU.max)} vlan <vlan>`);
+        if (linkMtu > EXOS_IP_MTU.max) out.push(`# ${EXOS_IP_MTU.max} is the largest IP MTU recommended for EXOS.`);
+      } else {
+        out.push('# Link MTU: 1500 is the default and the lowest IP MTU on EXOS, so there is nothing to set.');
+      }
+      out.push('');
+      const clamp = [
+        { family: 'ip' as const, mss: mss4 },
+        { family: 'ipv6' as const, mss: mss6 },
+      ].filter((c) => c.mss >= EXOS_MSS.min && c.mss <= EXOS_MSS.max[c.family]);
+      if (layers.some((l) => l.type === 'gre' || l.type === 'gre-key') && clamp.length) {
+        out.push('# Clamp TCP MSS on the GRE tunnel (EXOS 31.6 or later, IPv6 needs 32.3)', ...clamp.map((c) => `configure tunnel <tunnel> ${c.family} tcp adjust-mss on ${c.mss}`));
+      } else {
+        out.push('# TCP MSS: EXOS can clamp it on GRE tunnels only.', `# Set ${mss4} (IPv4) and ${mss6} (IPv6) on the router or firewall where the tunnel ends.`);
+      }
+      return out.join('\n');
+    }
+    case 'cisco-ios':
+      return ['! On the tunnel interface', `ip tcp adjust-mss ${mss4}`, `ipv6 tcp adjust-mss ${mss6}`].join('\n');
+    case 'junos':
+      return `set security flow tcp-mss all-tcp mss ${mss4}`;
+    case 'routeros':
+      return `/ip firewall mangle add chain=forward protocol=tcp tcp-flags=syn action=change-mss new-mss=${mss4} passthrough=yes`;
+    case 'linux':
+      return `iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss ${mss4}`;
+  }
+}
+
+/** Ping commands that send packets of exactly `mtu` bytes. */
+export function pingCommands(mtu: number): string {
+  const v4 = pingPayload(mtu, 4);
+  const v6 = pingPayload(mtu, 6);
+  return [
+    `# Pings of exactly ${mtu} bytes that must not be fragmented`,
+    '',
+    '# ExtremeXOS',
+    `ping start-size ${v4} dont-fragment <host>`,
+    `ping start-size ${v6} ipv6 <host>`,
+    '',
+    '# Linux',
+    `ping -M do -s ${v4} <host>`,
+    `ping -6 -M do -s ${v6} <host>`,
+    '',
+    '# Windows',
+    `ping -f -l ${v4} <host>`,
+    '',
+    '# macOS',
+    `ping -D -s ${v4} <host>`,
+  ].join('\n');
+}

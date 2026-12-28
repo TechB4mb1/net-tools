@@ -1,6 +1,6 @@
 import { Card, Checkbox, CodeBlock, Field, Select, Stat, ToolHeader } from '../components/ui';
 import { useQueryState } from '../hooks';
-import { computeStack, defaultLayer, ESP_CIPHERS, LAYER_TYPES, mssFor, pingPayload, type EspCipher, type Layer, type LayerType } from '../lib/mtu';
+import { computeStack, defaultLayer, ESP_CIPHERS, LAYER_TYPES, mssFor, MTU_PLATFORMS, mtuConfig, pingCommands, type EspCipher, type Layer, type LayerType } from '../lib/mtu';
 
 /** Layers are kept in the URL as "type.outer.cipher.natt.bytes" joined by "~". */
 function encode(layers: Layer[]): string {
@@ -29,6 +29,7 @@ const layerInfo = (t: LayerType) => LAYER_TYPES.find((x) => x.type === t)!;
 export default function Mtu() {
   const [linkText, setLinkText] = useQueryState('mtu', '1500');
   const [layersText, setLayersText] = useQueryState('l', 'pppoe.4.aes-gcm.0.0~esp.4.aes-gcm.1.0');
+  const [platformRaw, setPlatform] = useQueryState('platform', 'exos');
   const layers = decode(layersText);
   const setLayers = (ls: Layer[]) => setLayersText(encode(ls));
   const update = (i: number, patch: Partial<Layer>) => setLayers(layers.map((l, j) => (j === i ? { ...l, ...patch } : l)));
@@ -45,20 +46,7 @@ export default function Mtu() {
 
   const mss4 = mssFor(mtu, 4);
   const mss6 = mssFor(mtu, 6);
-  const commands = [
-    `# Verify the path MTU (don't fragment, ${mtu}-byte packets)`,
-    `ping -M do -s ${pingPayload(mtu, 4)} <host>        # Linux`,
-    `ping -f -l ${pingPayload(mtu, 4)} <host>           # Windows`,
-    `ping -D -s ${pingPayload(mtu, 4)} <host>           # macOS`,
-    `ping -6 -M do -s ${pingPayload(mtu, 6)} <host>     # Linux, IPv6`,
-    '',
-    '# Clamp TCP MSS on the tunnel interface',
-    `ip tcp adjust-mss ${mss4}                      ! Cisco IOS (IPv4)`,
-    `ipv6 tcp adjust-mss ${mss6}                    ! Cisco IOS (IPv6)`,
-    `set security flow tcp-mss all-tcp mss ${mss4}          # Junos SRX`,
-    `/ip firewall mangle add chain=forward protocol=tcp tcp-flags=syn action=change-mss new-mss=${mss4} passthrough=yes   # RouterOS`,
-    `iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss ${mss4}   # Linux`,
-  ].join('\n');
+  const platform = MTU_PLATFORMS.find((p) => p.value === platformRaw)?.value ?? 'exos';
 
   return (
     <>
@@ -141,8 +129,15 @@ export default function Mtu() {
       </div>
       {tooSmall && <p className="notice notice-warn">The inner MTU is below 1280 bytes, the minimum IPv6 requires. IPv6 will not work over this path without fragmentation in the tunnel.</p>}
 
-      <Card title="Verify and clamp">
-        <CodeBlock code={commands} />
+      <Card title="Device configuration">
+        <div style={{ maxWidth: '20rem' }}>
+          <Select label="Platform" value={platform as string} onChange={setPlatform} options={MTU_PLATFORMS.map((p) => ({ value: p.value as string, label: p.label }))} />
+        </div>
+        <CodeBlock code={mtuConfig(platform, valid ? link : 1500, mtu, layers)} />
+      </Card>
+
+      <Card title="Verify the path">
+        <CodeBlock code={pingCommands(mtu)} />
       </Card>
     </>
   );

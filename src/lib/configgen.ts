@@ -6,12 +6,14 @@
  *         "<iface> trunk <vlans> [native <vlan>] [description]"   vlans: "10,20,30-32"
  * Routes: "<prefix> <next-hop>"               e.g. "0.0.0.0/0 192.168.1.1"
  */
+import { exosDescription, exosVlanNames } from './exos';
 import { formatIP, ParseError, parseIP } from './ip';
 import { formatMaskV4, formatPrefix, parseCIDR, type ParsedCIDR, type Prefix } from './prefix';
 
-export type Vendor = 'cisco-ios' | 'junos' | 'routeros';
+export type Vendor = 'exos' | 'cisco-ios' | 'junos' | 'routeros';
 
 export const VENDORS: { id: Vendor; label: string }[] = [
+  { id: 'exos', label: 'ExtremeXOS / Switch Engine' },
   { id: 'cisco-ios', label: 'Cisco IOS / IOS-XE' },
   { id: 'junos', label: 'Juniper Junos (EX/QFX, ELS)' },
   { id: 'routeros', label: 'MikroTik RouterOS v7' },
@@ -131,6 +133,47 @@ export function parseRouteLine(line: string): RouteSpec {
 const addrOf = (c: ParsedCIDR) => formatIP(c.ip);
 const junosVlanName = (v: VlanSpec | undefined, id: number) => (v?.name ? v.name : `vlan${id}`);
 const quote = (s: string) => `"${s.replace(/"/g, "'")}"`;
+
+function exos(spec: ConfigSpec): string {
+  const names = exosVlanNames(spec.vlans);
+  const nameOf = (id: number) => names.get(id)!;
+  const out: string[] = [];
+
+  for (const id of names.keys()) if (id !== 1) out.push(`create vlan ${nameOf(id)} tag ${id}`);
+
+  // EXOS adds ports to VLANs, not VLANs to ports. A port can be untagged in one VLAN only,
+  // and starts out untagged in Default, so it has to leave Default first.
+  const untaggedIn = (p: PortSpec) => (p.mode === 'access' ? p.vlans[0] : p.native);
+  const leaving = [...new Set(spec.ports.filter((p) => untaggedIn(p) !== 1).map((p) => p.iface))];
+  if (leaving.length) out.push(`configure vlan Default delete ports ${leaving.join(',')}`);
+  for (const id of names.keys()) {
+    const untagged = spec.ports.filter((p) => untaggedIn(p) === id).map((p) => p.iface);
+    const tagged = spec.ports.filter((p) => p.mode === 'trunk' && p.native !== id && p.vlans.includes(id)).map((p) => p.iface);
+    if (untagged.length) out.push(`configure vlan ${nameOf(id)} add ports ${[...new Set(untagged)].join(',')} untagged`);
+    if (tagged.length) out.push(`configure vlan ${nameOf(id)} add ports ${[...new Set(tagged)].join(',')} tagged`);
+  }
+  for (const p of spec.ports) {
+    const text = p.description && exosDescription(p.description);
+    if (text) out.push(`configure ports ${p.iface} description-string ${text}`);
+  }
+
+  for (const v of spec.vlans) {
+    const name = nameOf(v.id);
+    const v4 = v.addresses.filter((a) => a.ip.version === 4);
+    const v6 = v.addresses.filter((a) => a.ip.version === 6);
+    v4.forEach((a, i) => out.push(`configure vlan ${name} ${i ? 'add secondary-ipaddress' : 'ipaddress'} ${addrOf(a)}/${a.len}`));
+    v6.forEach((a) => out.push(`configure vlan ${name} ipaddress ${addrOf(a)}/${a.len}`));
+    if (v4.length) out.push(`enable ipforwarding vlan ${name}`);
+    if (v6.length) out.push(`enable ipforwarding ipv6 vlan ${name}`);
+  }
+
+  for (const r of spec.routes) {
+    // A link-local next hop is only unique together with its VLAN.
+    const hop = /^fe[89ab]/i.test(r.nextHop) ? `${r.nextHop}%<vlan>` : r.nextHop;
+    out.push(`configure iproute add ${r.prefix.len === 0 ? 'default' : formatPrefix(r.prefix)} ${hop}`);
+  }
+  return out.join('\n');
+}
 
 function cisco(spec: ConfigSpec): string {
   const out: string[] = [];
@@ -306,6 +349,8 @@ export function generateConfig(vendor: Vendor, input: ConfigSpec): string {
   const extra = undeclaredVlans(input).map((id): VlanSpec => ({ id, name: '', addresses: [] }));
   const spec = { ...input, vlans: [...input.vlans, ...extra].sort((a, b) => a.id - b.id) };
   switch (vendor) {
+    case 'exos':
+      return exos(spec);
     case 'cisco-ios':
       return cisco(spec);
     case 'junos':

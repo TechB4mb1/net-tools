@@ -4,7 +4,7 @@ import { formatIPv6, ParseError } from './ip';
 export type MacStyle = 'colon' | 'colon-upper' | 'hyphen' | 'cisco' | 'bare';
 
 export const MAC_STYLES: { id: MacStyle; label: string }[] = [
-  { id: 'colon', label: 'Linux / Unix' },
+  { id: 'colon', label: 'ExtremeXOS / Linux' },
   { id: 'colon-upper', label: 'Uppercase colon' },
   { id: 'hyphen', label: 'Windows' },
   { id: 'cisco', label: 'Cisco' },
