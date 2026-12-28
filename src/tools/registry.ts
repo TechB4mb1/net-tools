@@ -46,7 +46,7 @@ export const TOOLS: ToolDef[] = [
   { path: '/checklist', title: 'Connectivity checklist', summary: 'Step-by-step checks from the link up to the application', group: 'Troubleshooting', component: Checklist },
   { path: '/commands', title: 'Troubleshooting commands', summary: 'Windows and Debian network commands, side by side', group: 'Troubleshooting', component: Commands },
   { path: '/ports', title: 'Port reference', summary: 'Searchable well-known ports and IP protocol numbers', group: 'Reference & config', component: Ports },
-  { path: '/config', title: 'Config generator', summary: 'VLAN, port and route snippets for ExtremeXOS, Cisco, Junos, RouterOS', group: 'Reference & config', component: ConfigGen },
+  { path: '/config', title: 'Config generator', summary: 'Build VLAN, port and route configuration step by step for ExtremeXOS, Cisco, Junos, RouterOS', group: 'Reference & config', component: ConfigGen },
 ];
 
 export const GROUPS = [...new Set(TOOLS.map((t) => t.group))];

@@ -96,6 +96,8 @@ export function parseVlanLine(line: string): VlanSpec {
       const c = parseCIDR(t);
       if (c.len === (c.ip.version === 4 ? 32 : 128)) throw new ParseError(`"${t}": give the gateway with its subnet length`);
       addresses.push(c);
+    } else if (t.includes(':') || /^\d+\.[\d.]*$/.test(t)) {
+      throw new ParseError(`"${t}": add the subnet length, such as ${t.includes(':') ? '/64' : '/24'}`);
     } else if (!name) {
       name = t;
     } else {
@@ -111,11 +113,11 @@ export function parsePortLine(line: string): PortSpec {
   const mode = m[2].toLowerCase() as 'access' | 'trunk';
   let rest = m[4].trim();
   let native: number | undefined;
-  const nm = rest.match(/^native\s+(\S+)\s*(.*)$/i);
+  const nm = rest.match(/^native\s+(\d+)(?:\s+(.*))?$/i);
   if (nm) {
     if (mode === 'access') throw new ParseError('"native" only applies to trunk ports');
     native = vlanId(nm[1]);
-    rest = nm[2];
+    rest = nm[2] ?? '';
   }
   const vlans = mode === 'access' ? [vlanId(m[3])] : parseVlanList(m[3]);
   return { iface: m[1], mode, vlans, native, description: rest.trim() || undefined };

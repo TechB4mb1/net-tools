@@ -1243,3 +1243,113 @@ td.remarks:last-child {
   gap: 8px;
   justify-content: flex-end;
 }
+
+/* ---------- Config builder ---------- */
+
+.build-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: flex-start;
+}
+
+.build-fields > .field,
+.build-vlans {
+  flex: 1 1 9rem;
+  margin-bottom: 6px;
+}
+
+.build-vlans {
+  flex-basis: 13rem;
+  min-width: 0;
+}
+
+.build-vlans .field {
+  margin-bottom: 0;
+}
+
+.build-remove {
+  /* Line up with the inputs, below their labels. */
+  margin-top: 26px;
+}
+
+.build-note {
+  margin: 2px 0 4px;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.note-ok,
+.note-todo {
+  color: var(--muted);
+}
+
+.note-warn {
+  color: var(--warn);
+}
+
+.note-error {
+  color: var(--error);
+}
+
+.build-actions {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.build-start {
+  margin: 0;
+  color: var(--muted);
+}
+
+.chip.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.build-explain {
+  margin-top: 12px;
+}
+
+.build-meanings {
+  margin: 0;
+}
+
+.build-meanings > div {
+  margin-bottom: 10px;
+}
+
+.build-meanings dd {
+  margin: 2px 0 0;
+}
+
+.build-apply {
+  margin: 0;
+  padding-left: 1.3em;
+}
+
+.build-apply li {
+  margin-bottom: 14px;
+}
+
+.build-apply .code-wrap {
+  margin-top: 6px;
+}
+
+@media (max-width: 640px) {
+  .build-row {
+    position: relative;
+  }
+  .build-fields > .field {
+    flex-basis: 10rem;
+  }
+  .build-remove {
+    position: absolute;
+    top: 6px;
+    right: 12px;
+    margin: 0;
+    padding: 2px 9px;
+  }
+}

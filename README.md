@@ -23,7 +23,7 @@ A toolkit for everyday network tasks. It runs entirely in the browser: nothing y
 | **Connectivity checklist** | Seven bottom-up checks (link, IP address, gateway, internet, DNS, service port, MTU). Each one says what to look for and gives the commands for Windows and Debian. |
 | **Troubleshooting commands** | About 150 Windows (cmd/PowerShell) and Debian commands in 12 topics, side by side and searchable. Your host, port, gateway and interface names are filled into every command. Commands are marked when they need admin/root, are PowerShell-only, or need an extra Debian package. |
 | **Port reference** | Searchable list of well-known ports and IP protocol numbers. |
-| **Config generator** | VLANs and their gateway interfaces, access and trunk ports, and static routes, generated for ExtremeXOS, Cisco IOS, Junos (ELS) or RouterOS v7 from short line-based input. |
+| **Config generator** | VLANs and their gateway interfaces, access and trunk ports, and static routes, generated for ExtremeXOS, Cisco IOS, Junos (ELS) or RouterOS v7 from a step-by-step form. Every row is explained and checked, for example for reserved names, overlapping subnets and unreachable next hops. The last step shows how to apply, check and save the result. |
 
 Tools that produce device configuration use ExtremeXOS (Switch Engine) syntax by default. Other platforms can be selected.
 
@@ -51,7 +51,7 @@ The build is a static site with relative asset paths and hash routing. You can h
 
 ```
 src/
-  lib/          Pure logic, no React: ip, prefix, info, vlsm, mac, mtu, throughput, acl, configgen, exos, convert, wifi, der, csr, x509 (+ tests)
+  lib/          Pure logic, no React: ip, prefix, info, vlsm, mac, mtu, throughput, acl, configgen, configrows, exos, convert, wifi, der, csr, x509 (+ tests)
   data/         Port/protocol reference and troubleshooting command data
   tools/        One React component per tool, plus registry.ts (navigation)
   components/   Shared UI pieces
